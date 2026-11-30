@@ -2,14 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, Award, BarChart3, Bell, BookOpen, BriefcaseBusiness,
   CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
-  Cloud, Download, Eye, EyeOff, FileCheck2, FileText, Filter, Globe2, GraduationCap, LayoutDashboard,
+  Cloud, Download, FileCheck2, FileText, Filter, Globe2, GraduationCap, LayoutDashboard,
   LifeBuoy, LockKeyhole, LogOut, Mail, Menu, MessageSquareText, MoreHorizontal, Play, Plus, Search,
   Settings, ShieldCheck, SlidersHorizontal, Sparkles, Upload, UserCog, UserRound, Users, X, Zap,
 } from 'lucide-react';
 import { assignments as initialAssignments, courses, lessons, notifications, quizQuestions } from './data.js';
-import { authMode, initializeAuth, signInWithMicrosoft, signOutFromMicrosoft } from './services/auth.js';
+import { getAuthConfigurationError, getPasswordResetUrl, initializeAuth, signInWithMicrosoft, signOutFromMicrosoft } from './services/auth.js';
 import { createCertificatePdf } from './services/certificatePdf.js';
 import { useDemoState } from './services/demoState.js';
+import { getCurrentUser, updateCurrentUserProfile } from './services/learningApi.js';
 
 const learningLinks = [['Dashboard', LayoutDashboard], ['My learning', GraduationCap], ['Course catalog', BookOpen]];
 const activityLinks = [['Assignments', FileCheck2], ['Assessments', CircleHelp], ['Certifications', Award], ['Notifications', Bell]];
@@ -25,14 +26,6 @@ const pageMap = {
   'Account Settings': 'account-settings', 'Notification Preferences': 'notification-settings',
   'Help and Support': 'help', 'About Learning Hub': 'about',
 };
-const profileDefaults = {
-  displayName: 'Kranthi Thimmayya',
-  phone: '+1 (425) 555-0142',
-  department: 'Cloud Learning',
-  designation: 'Learning Program Participant',
-  employeeId: 'DEMO-10482',
-  manager: 'Sarah Chen',
-};
 const preferenceDefaults = {
   emailDeadlines: true,
   emailGrades: true,
@@ -44,21 +37,15 @@ const preferenceDefaults = {
 const fmt = (n) => String(n).padStart(2, '0');
 
 function App() {
-  const [authReady, setAuthReady] = useState(authMode === 'demo');
+  const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [account, setAccount] = useState(() => {
-    if (authMode !== 'demo') return null;
-    const username = window.sessionStorage.getItem('learning-hub:demo-email')
-      || (window.localStorage.getItem('learning-hub:remember-demo') === 'active' ? window.localStorage.getItem('learning-hub:demo-email') : null);
-    return username ? { username, name: profileDefaults.displayName } : null;
+    return null;
   });
-  const [signedIn, setSignedIn] = useState(() => authMode === 'demo' && (
-    window.sessionStorage.getItem('learning-hub:demo-session') === 'active'
-    || window.localStorage.getItem('learning-hub:remember-demo') === 'active'
-  ));
+  const [signedIn, setSignedIn] = useState(false);
   const [page, setPage] = useState('dashboard');
-  const [role, setRole] = useDemoState('role-preview', 'Student');
-  const [profiles, setProfiles] = useDemoState('profiles', {});
+  const [role, setRole] = useState(null);
   const [preferenceStore, setPreferenceStore] = useDemoState('preferences', {});
   const [courseId, setCourseId] = useState('az900');
   const [enrolledCourseIds, setEnrolledCourseIds] = useDemoState('enrolled-courses', courses.filter((course) => course.enrolled).map((course) => course.id));
@@ -82,20 +69,19 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
-  const [loginEmail, setLoginEmail] = useState('kranthi@example.com');
-  const [loginPassword, setLoginPassword] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
   const [filterDate, setFilterDate] = useState('Last 30 days');
 
-  const identityKey = account?.username?.toLowerCase() || 'demo';
-  const initialProfile = authMode === 'demo'
-    ? profileDefaults
-    : { ...profileDefaults, displayName: account?.name || '', phone: '', department: '', designation: '', employeeId: '', manager: '' };
-  const profile = { ...initialProfile, ...(profiles[identityKey] || {}) };
+  const identityKey = account?.userId || 'unavailable';
+  const profile = {
+    displayName: account?.profile?.displayName || account?.displayName || account?.email?.split('@')[0] || 'Learner',
+    phone: account?.profile?.phone || '',
+    department: account?.profile?.department || '',
+    designation: account?.profile?.designation || '',
+    employeeId: account?.profile?.employeeId || '',
+    manager: account?.profile?.manager || '',
+  };
   const preferences = { ...preferenceDefaults, ...(preferenceStore[identityKey] || {}) };
-  const updateProfile = (key, value) => setProfiles((current) => ({
-    ...current,
-    [identityKey]: { ...initialProfile, ...(current[identityKey] || {}), [key]: value },
-  }));
   const updatePreference = (key, value) => setPreferenceStore((current) => ({
     ...current,
     [identityKey]: { ...preferenceDefaults, ...(current[identityKey] || {}), [key]: value },
@@ -108,27 +94,31 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    initializeAuth().then((identity) => {
-      if (!active) return;
-      if (identity) {
-        setAccount(identity);
-        const claims = identity.idTokenClaims || {};
-        const identityRole = Array.isArray(claims.roles)
-          ? claims.roles.find((claim) => ['Student', 'Instructor', 'Administrator'].includes(claim))
-          : null;
-        setRole(identityRole || 'Student');
-        setSignedIn(true);
+    const restoreSession = async () => {
+      try {
+        const identity = await initializeAuth();
+        if (identity) {
+          const applicationUser = await getCurrentUser();
+          if (!active) return;
+          setAccount(applicationUser);
+          setRole(applicationUser.role);
+          setSignedIn(true);
+        }
+      } catch (error) {
+        console.error('Unable to restore the Learning Hub sign-in session.', error);
+        if (active) {
+          setAuthError(authErrorMessage(error));
+          setAccount(null);
+          setRole(null);
+          setSignedIn(false);
+        }
+      } finally {
+        if (active) setAuthReady(true);
       }
-      setAuthReady(true);
-    }).catch((error) => {
-      console.error('Unable to initialize Microsoft Entra sign-in.', error);
-      if (active) {
-        setAuthError('Organizational sign-in could not be initialized. Check the Entra configuration and try again.');
-        setAuthReady(true);
-      }
-    });
+    };
+    restoreSession();
     return () => { active = false; };
-  }, [setRole]);
+  }, []);
   useEffect(() => {
     if (!signedIn) return undefined;
     const handleShortcut = (event) => {
@@ -171,57 +161,36 @@ function App() {
     setProfileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const changeRole = (nextRole) => {
-    if (authMode !== 'demo') return;
-    setRole(nextRole);
-    if ((['admin', 'users', 'reports'].includes(page) && nextRole !== 'Administrator')
-      || (page === 'instructor' && nextRole !== 'Instructor')) setPage('dashboard');
-    setProfileMenuOpen(false);
-  };
-  const completeDemoSignIn = (remember) => {
-    const username = loginEmail.trim().toLowerCase();
-    window.sessionStorage.setItem('learning-hub:demo-session', 'active');
-    window.sessionStorage.setItem('learning-hub:demo-email', username);
-    if (remember) {
-      window.localStorage.setItem('learning-hub:remember-demo', 'active');
-      window.localStorage.setItem('learning-hub:demo-email', username);
-    } else {
-      window.localStorage.removeItem('learning-hub:remember-demo');
-      window.localStorage.removeItem('learning-hub:demo-email');
-    }
-    setAccount({ username, name: profileDefaults.displayName });
-    setRole('Student');
-    setSignedIn(true);
-    navigate('dashboard');
-  };
-  const handleEntraSignIn = async () => {
+  const handleMicrosoftSignIn = async (email) => {
     setAuthError('');
+    setIsSigningIn(true);
     try {
-      await signInWithMicrosoft();
+      await signInWithMicrosoft(email);
     } catch (error) {
       console.error('Microsoft Entra sign-in failed.', error);
-      setAuthError('Microsoft sign-in could not be started. Please try again or contact your administrator.');
+      setAuthError(authErrorMessage(error));
+      setIsSigningIn(false);
     }
   };
   const handleSignOut = async () => {
     setLogoutConfirm(false);
-    if (authMode === 'entra') {
-      try {
-        await signOutFromMicrosoft();
-      } catch (error) {
-        console.error('Microsoft Entra sign-out failed.', error);
-        setAuthError('Sign-out could not be completed. Please try again.');
-        alert('Sign-out could not be completed.');
-      }
-      return;
+    try {
+      await signOutFromMicrosoft();
+    } catch (error) {
+      console.error('Microsoft Entra sign-out failed.', error);
+      setAuthError(authErrorMessage(error));
+      alert('Sign-out could not be completed. Please try again.');
     }
-    window.sessionStorage.removeItem('learning-hub:demo-session');
-    window.sessionStorage.removeItem('learning-hub:demo-email');
-    window.localStorage.removeItem('learning-hub:remember-demo');
-    window.localStorage.removeItem('learning-hub:demo-email');
-    setAccount(null);
-    setSignedIn(false);
-    setPage('dashboard');
+  };
+  const saveProfile = async (updatedProfile) => {
+    try {
+      const savedProfile = await updateCurrentUserProfile(updatedProfile);
+      setAccount((current) => ({ ...current, profile: { ...current.profile, ...savedProfile } }));
+      alert('Profile updated.');
+    } catch (error) {
+      console.error('Unable to update the user profile.', error);
+      alert(authErrorMessage(error));
+    }
   };
   const openCourse = (id) => { setCourseId(id); setLessonIndex(0); navigate('course'); };
   const enrollCourse = (id) => {
@@ -271,24 +240,21 @@ function App() {
     return total + (selected === question.answer ? 1 : 0);
   }, 0);
 
-  if (!authReady) return <div className="auth-loading" role="status">Connecting to your sign-in provider…</div>;
+  if (!authReady) return <div className="auth-loading" role="status"><span className="login-spinner" /> Connecting to your sign-in provider…</div>;
   if (!signedIn) return <Login
     email={loginEmail}
     setEmail={setLoginEmail}
-    password={loginPassword}
-    setPassword={setLoginPassword}
-    mode={authMode}
     error={authError}
-    onLogin={completeDemoSignIn}
-    onEntraSignIn={handleEntraSignIn}
-    onReset={() => alert(`If an account exists for ${loginEmail || 'that address'}, password reset instructions will be sent.`)}
-    toast={toast}
+    isSigningIn={isSigningIn}
+    configurationError={getAuthConfigurationError()}
+    passwordResetUrl={getPasswordResetUrl()}
+    onSignIn={handleMicrosoftSignIn}
   />;
 
   return (
     <div className={`app-shell ${preferences.compactMode ? 'compact-mode' : ''}`}>
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
-        <div className="brand" aria-label="Microsoft Learning Hub"><div className="brand-mark"><BookOpen size={19} /></div><div><strong>Microsoft Learning Hub</strong><small>DEMO ENVIRONMENT</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
+        <div className="brand" aria-label="Microsoft Learning Hub"><div className="brand-mark"><BookOpen size={19} /></div><div><strong>Microsoft Learning Hub</strong><small>ORGANIZATIONAL WORKSPACE</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav">
           {navGroups.map((group) => <div className="nav-group" key={group.label}>
@@ -298,7 +264,7 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><div className="help-icon"><Sparkles size={17} /></div><strong>Keep growing</strong><p>Your next skill is one lesson away.</p><button onClick={() => navigate('catalog')}>Explore courses <ArrowRight size={14} /></button></div>
-          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{role}{authMode === 'demo' ? ' · Demo account' : ' · Organizational account'}</small></div><MoreHorizontal size={19} /></button>
+          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{role} · Organizational account</small></div><MoreHorizontal size={19} /></button>
         </div>
       </aside>
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
@@ -309,23 +275,22 @@ function App() {
           <div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search courses" placeholder="Search anything..." value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setCourseSearch(event.target.value); if (event.target.value) navigate('catalog'); }} /><kbd>Ctrl K</kbd></label><button className="icon-btn notification-btn" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} onClick={() => navigate('notifications')}><Bell size={19} />{unreadCount > 0 && <i />}</button><button className="top-avatar top-avatar-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-label="Open account menu">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div>
         </header>
         <div className="page-content">{renderPage()}</div>
-        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> Demo prototype</span><span>Not an official Microsoft product</span></footer>
+        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> Organization account</span><span>Terms and privacy documents pending configuration</span></footer>
       </main>
       {profileMenuOpen && <>
         <button className="menu-dismiss" onClick={() => setProfileMenuOpen(false)} aria-label="Close account menu" />
         <section className="account-menu" aria-label="Profile and account menu">
-          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.username || 'Demo learner account'}</span><small>{role} · {authMode === 'demo' ? 'Demo' : 'Entra ID'}</small></div></div>
+          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.email}</span><small>{role} · Microsoft Entra ID</small></div></div>
           <div className="account-menu-items">
             {['My Profile', 'Account Settings', 'Notification Preferences', 'Help and Support', 'About Learning Hub'].map((label, index) => {
               const Icon = [UserRound, Settings, Bell, LifeBuoy, CircleHelp][index];
               return <button key={label} onClick={() => navigate(pageMap[label])}><Icon size={16} />{label}</button>;
             })}
           </div>
-          {authMode === 'demo' && <div className="role-switcher"><label htmlFor="role-preview">Demo role preview</label><select id="role-preview" value={role} onChange={(event) => changeRole(event.target.value)}><option>Student</option><option>Instructor</option><option>Administrator</option></select><small>Role previews are local UI demos, not authorization.</small></div>}
           <button className="account-signout" onClick={() => { setProfileMenuOpen(false); setLogoutConfirm(true); }}><LogOut size={16} /> Sign out</button>
         </section>
       </>}
-      {logoutConfirm && <div className="modal-backdrop" role="presentation"><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div className="modal-icon"><LogOut size={19} /></div><h2 id="logout-title">Sign out of Learning Hub?</h2><p>{authMode === 'demo' ? 'Your demo progress is saved in this browser. You can sign back in to continue.' : 'You will be redirected to your organizational sign-in provider.'}</p><div className="modal-actions"><Button variant="secondary" onClick={() => setLogoutConfirm(false)}>Cancel</Button><Button onClick={handleSignOut}>Sign out</Button></div></section></div>}
+      {logoutConfirm && <div className="modal-backdrop" role="presentation"><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div className="modal-icon"><LogOut size={19} /></div><h2 id="logout-title">Sign out of Learning Hub?</h2><p>You will be redirected to Microsoft Entra ID. Your sign-in session is managed by your organization.</p><div className="modal-actions"><Button variant="secondary" onClick={() => setLogoutConfirm(false)}>Cancel</Button><Button onClick={handleSignOut}>Sign out</Button></div></section></div>}
       {toast && <div className="toast"><CheckCircle2 size={18} />{toast}<button onClick={() => setToast('')}><X size={15} /></button></div>}
     </div>
   );
@@ -341,7 +306,7 @@ function App() {
       case 'assessments': return <Assessments history={assessmentHistory} onStart={() => { if (quizSubmitted) setQuizAnswers({}); setQuizSubmitted(false); navigate('quiz'); }} />;
       case 'quiz': return <Quiz answers={quizAnswers} setAnswers={setQuizAnswers} onSubmit={submitQuiz} onSave={saveQuiz} />;
       case 'results': return <Results score={score} answers={quizAnswers} completedAt={assessmentHistory[0]?.completedAt} onRetry={() => navigate('assessments')} />;
-      case 'certifications': return <Certifications courses={allCourses} onDownload={downloadCertificate} onCourse={openCourse} />;
+      case 'certifications': return <Certifications courses={allCourses} displayName={profile.displayName} onDownload={downloadCertificate} onCourse={openCourse} />;
       case 'notifications': return <Notifications
         readIds={readNotifications}
         filter={notificationFilter}
@@ -350,15 +315,15 @@ function App() {
         onRead={(title) => setReadNotifications((current) => current.includes(title) ? current : [...current, title])}
         onSettings={() => navigate('notification-settings')}
       />;
-      case 'profile': return <ProfilePage profile={profile} account={account} mode={authMode} onChange={updateProfile} onSave={() => alert('Profile changes saved in this browser.')} />;
-      case 'account-settings': return <AccountSettings account={account} role={role} mode={authMode} onSignOut={() => setLogoutConfirm(true)} />;
+      case 'profile': return <ProfilePage profile={profile} account={account} role={role} onSave={saveProfile} />;
+      case 'account-settings': return <AccountSettings account={account} role={role} onSignOut={() => setLogoutConfirm(true)} />;
       case 'notification-settings': return <NotificationSettings preferences={preferences} onChange={updatePreference} />;
       case 'help': return <HelpPage />;
       case 'about': return <AboutPage />;
       case 'access-denied': return <AccessDenied onBack={() => navigate('dashboard')} />;
       case 'instructor': return <Instructor alert={alert} />;
       case 'admin': return <><Admin onNavigate={navigate} /><BackgroundJobs alert={alert} /></>;
-      case 'users': return <UsersPage alert={alert} />;
+      case 'users': return <UsersPage />;
       case 'reports': return <Reports date={filterDate} setDate={setFilterDate} />;
       default: return <Dashboard onNavigate={navigate} onCourse={openCourse} role={role} displayName={profile.displayName} />;
     }
@@ -377,59 +342,86 @@ function pageTitle(page) {
   })[page] || 'Dashboard';
 }
 
-function DeprecatedLogin({ email, setEmail, password, setPassword, onLogin, alert, toast }) {
-  return <div className="login-screen"><div className="login-left"><div className="login-brand"><span className="brand-mark"><BookOpen size={19} /></span><span>Learning Hub</span><small>DEMO</small></div><div className="login-hero"><div className="eyebrow"><span className="eyebrow-line" /> YOUR NEXT CHAPTER STARTS HERE</div><h1>Make learning<br />your <span>superpower.</span></h1><p>Build skills for tomorrow with learning experiences designed around you.</p><div className="login-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="illustration-card"><div className="ill-icon"><Cloud size={28} /></div><div><b>Azure Fundamentals</b><small>Learning path · 68% complete</small></div><div className="ill-progress"><span /></div></div><div className="float-chip chip-a"><Award size={17} /> New certification</div><div className="float-chip chip-b"><Zap size={16} /> 3 day streak</div></div></div><div className="login-left-footer">A prototype experience · Not an official Microsoft product</div></div><div className="login-right"><form className="login-form" onSubmit={(event) => { event.preventDefault(); onLogin(); }}><div className="form-kicker">WELCOME BACK</div><h2>Sign in to your account</h2><p className="login-subtitle">Pick up where you left off on your learning journey.</p><label className="field-label">Email address</label><div className="input-wrap"><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" /></div><label className="field-label password-label">Password <button type="button" className="text-button" onClick={() => alert('Password reset is simulated in this demo.')}>Forgot password?</button></label><div className="input-wrap"><input required type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" /></div><label className="remember"><input type="checkbox" defaultChecked /> <span>Remember me</span></label><button className="button button-primary login-submit" type="submit">Sign in <ArrowRight size={17} /></button><div className="divider"><span>or continue with</span></div><button type="button" className="button org-button" onClick={() => { onLogin(); }}><span className="entra-mark"><span /><span /><span /><span /></span> Sign in with organizational account</button><div className="demo-note"><ShieldCheck size={16} /><span>Demo sign-in — any email and password will work.</span></div><div className="login-terms">By signing in, you agree to our <a href="#terms" onClick={(event) => event.preventDefault()}>Terms</a> and <a href="#privacy" onClick={(event) => event.preventDefault()}>Privacy statement</a>.</div></form><div className="login-copyright">© 2026 Learning Hub Demo <span>·</span> Privacy <span>·</span> Help</div></div>{toast && <div className="toast"><CheckCircle2 size={18} />{toast}</div>}</div>;
-}
-
-function Login({ email, setEmail, password, setPassword, mode, error, onLogin, onEntraSignIn, onReset, toast }) {
-  const [showPassword, setShowPassword] = useState(false);
-  const [resetMode, setResetMode] = useState(false);
-  const [remember, setRemember] = useState(true);
-  const isEntra = mode === 'entra';
+function Login({ email, setEmail, error, isSigningIn, configurationError, passwordResetUrl, onSignIn }) {
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const emailInput = React.useRef(null);
+  const resetDestination = (() => {
+    try {
+      const url = new URL(passwordResetUrl);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch {
+      return '';
+    }
+  })();
   const handleSubmit = (event) => {
     event.preventDefault();
-    if (isEntra) onEntraSignIn();
-    else if (resetMode) {
-      onReset();
-      setResetMode(false);
-    }     else onLogin(remember);
+    const input = emailInput.current;
+    if (!input?.checkValidity()) {
+      setEmailError(input?.value ? 'Enter a valid organizational email address.' : 'Enter your organizational email address.');
+      input?.focus();
+      return;
+    }
+    setEmailError('');
+    onSignIn(email.trim());
   };
   return (
     <div className="login-screen">
       <div className="login-left">
-        <div className="login-brand"><span className="brand-mark"><BookOpen size={19} /></span><span>Learning Hub</span><small>{isEntra ? 'ORGANIZATIONAL SIGN-IN' : 'DEMO'}</small></div>
+        <div className="login-brand"><span className="brand-mark"><BookOpen size={19} /></span><span>Learning Hub</span></div>
         <div className="login-hero">
           <div className="eyebrow"><span className="eyebrow-line" /> YOUR NEXT CHAPTER STARTS HERE</div>
           <h1>Make learning<br />your <span>superpower.</span></h1>
           <p>Build skills for tomorrow with learning experiences designed around you.</p>
           <div className="login-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="illustration-card"><div className="ill-icon"><Cloud size={28} /></div><div><b>Azure Fundamentals</b><small>Learning path · 68% complete</small></div><div className="ill-progress"><span /></div></div><div className="float-chip chip-a"><Award size={17} /> New certification</div><div className="float-chip chip-b"><Zap size={16} /> 3 day streak</div></div>
         </div>
-        <div className="login-left-footer">A prototype experience · Not an official Microsoft product</div>
+        <div className="login-left-footer">Secure organizational sign-in · Microsoft Entra ID</div>
       </div>
       <div className="login-right">
-        <form className="login-form" onSubmit={handleSubmit}>
-          <div className="form-kicker">{isEntra ? 'ORGANIZATIONAL ACCESS' : resetMode ? 'ACCOUNT RECOVERY' : 'WELCOME TO MICROSOFT LEARNING HUB'}</div>
-          <h2>{isEntra ? 'Sign in with your organization' : resetMode ? 'Reset your password' : 'Welcome back'}</h2>
-          <p className="login-subtitle">{isEntra ? 'Use your organization’s Microsoft Entra ID account to continue.' : resetMode ? 'Enter your email and we’ll show the demo recovery confirmation.' : 'Pick up where you left off on your learning journey.'}</p>
-          {!isEntra && <label className="field-label" htmlFor="login-email">Email address</label>}
-          {!isEntra && <div className="input-wrap"><Mail size={17} /><input id="login-email" required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" /></div>}
-          {!isEntra && !resetMode && <>
-            <label className="field-label password-label" htmlFor="login-password">Password <button type="button" className="text-button" onClick={() => setResetMode(true)}>Forgot password?</button></label>
-            <div className="input-wrap"><LockKeyhole size={17} /><input id="login-password" required type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" /><button type="button" className="password-toggle" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-            <label className="remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> <span>Remember me on this device</span></label>
+        <form className="login-form" onSubmit={handleSubmit} noValidate>
+          <div className="form-kicker">{recoveryOpen ? 'ACCOUNT RECOVERY' : 'WELCOME TO MICROSOFT LEARNING HUB'}</div>
+          <h2>{recoveryOpen ? 'Reset your password' : 'Welcome back'}</h2>
+          <p className="login-subtitle">{recoveryOpen
+            ? 'Password recovery is managed by your organization. Continue to its Microsoft password reset service.'
+            : 'Sign in securely with your organization account.'}</p>
+          {!recoveryOpen && <>
+            <label className="field-label" htmlFor="login-email">Organizational email address</label>
+            <div className={`input-wrap ${emailError ? 'input-error' : ''}`}><Mail size={17} /><input ref={emailInput} id="login-email" type="email" autoComplete="username" value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(''); }} placeholder="Enter your organizational email" aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'login-email-error' : undefined} required /></div>
+            {emailError && <p className="field-error" id="login-email-error" role="alert">{emailError}</p>}
+            <p className="identity-note"><ShieldCheck size={15} /> Your organization verifies your account and credentials on Microsoft sign-in.</p>
           </>}
-          {error && <div className="login-error" role="alert">{error}</div>}
-          <button className="button button-primary login-submit" type="submit">{isEntra ? 'Continue with Microsoft' : resetMode ? 'Send reset instructions' : 'Sign in'} <ArrowRight size={17} /></button>
-          {resetMode && <button className="text-button reset-back" type="button" onClick={() => setResetMode(false)}>Back to sign in</button>}
-          {!isEntra && <><div className="divider"><span>or</span></div><button type="button" className="button org-button" onClick={onEntraSignIn} disabled title="Set VITE_ENTRA_CLIENT_ID to enable organizational sign-in"><span className="entra-mark"><span /><span /><span /><span /></span> Sign in with organizational account</button></>}
-          <div className="demo-note"><ShieldCheck size={16} /><span>{isEntra ? 'Sign-in is configured for this deployment. Organizational accounts are handled by Microsoft Entra ID.' : 'Demo sign-in — any email address and password will work. No credentials are sent to a service.'}</span></div>
-          <div className="login-terms">By signing in, you agree to our <a href="#terms" onClick={(event) => event.preventDefault()}>Terms</a> and <a href="#privacy" onClick={(event) => event.preventDefault()}>Privacy statement</a>.</div>
+          {error && error !== configurationError && <div className="login-error" role="alert" aria-live="assertive">{error}</div>}
+          {!recoveryOpen ? (
+            <button className="button button-primary login-submit" type="submit" disabled={isSigningIn || Boolean(configurationError)}>
+              {isSigningIn ? <><span className="login-spinner" /> Connecting to Microsoft…</> : <>Sign in with organizational account <ArrowRight size={17} /></>}
+            </button>
+          ) : (
+            <div className="recovery-actions">
+              {resetDestination
+                ? <a className="button button-primary login-submit recovery-link" href={resetDestination}>Continue to Microsoft password reset <ArrowRight size={17} /></a>
+                : <div className="login-error" role="alert">Password reset is not configured. Contact your organization’s administrator.</div>}
+              <p className="recovery-note">Your organization must have self-service password reset enabled. The reset process takes place on the Microsoft identity provider.</p>
+            </div>
+          )}
+          {configurationError && <div className="login-error" role="alert">{configurationError}</div>}
+          <div className="divider"><span>{recoveryOpen ? 'or' : 'organization-managed credentials'}</span></div>
+          <button type="button" className="button org-button" onClick={() => { setEmailError(''); setRecoveryOpen((open) => !open); }}>
+            {recoveryOpen ? 'Back to sign in' : 'Forgot password?'}
+          </button>
+          <div className="login-terms">Terms: pending configuration <span>·</span> Privacy statement: pending configuration</div>
         </form>
-        <div className="login-copyright">© 2026 Learning Hub Demo <span>·</span> Privacy <span>·</span> Help</div>
+        <div className="login-copyright">© 2026 Learning Hub <span>·</span> Organizational access</div>
       </div>
-      {toast && <div className="toast"><CheckCircle2 size={18} />{toast}</div>}
     </div>
   );
+}
+
+function authErrorMessage(error) {
+  if (error?.status === 401) return 'Your sign-in session has expired. Sign in again to continue.';
+  if (error?.status === 403) return 'Your account is not authorized or has not been provisioned for Learning Hub. Contact your administrator.';
+  if (error?.status === 404) return 'The Learning Hub account service was not found. Contact your administrator.';
+  if (error?.message?.includes('not configured')) return error.message;
+  return 'Microsoft sign-in could not be completed. Check your organization account or contact your administrator.';
 }
 
 function PageHeader({ eyebrow, title, description, action }) {
@@ -449,12 +441,12 @@ function Dashboard({ onNavigate, onCourse, role, displayName }) {
   const enrolled = courses.filter((course) => course.enrolled && course.progress > 0);
   const firstName = displayName.split(' ')[0] || 'Learner';
   return <><PageHeader eyebrow={`${role.toUpperCase()} WORKSPACE · THURSDAY, NOVEMBER 26`} title={`Good morning, ${firstName}!`} description="Ready to make today a little more knowledgeable?" action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
-    {role !== 'Student' && <div className="role-banner"><Sparkles size={17} /><span><b>{role} preview</b> — You’re viewing role-specific tools in demo mode.</span></div>}
+    {role !== 'Student' && <div className="role-banner"><ShieldCheck size={17} /><span><b>{role} access assigned by Learning Hub.</b> Page access is restricted by your application role.</span></div>}
     <div className="stats-grid dashboard-stats"><StatCard icon={BookOpen} label="Enrolled courses" value="4" trend="2" /><StatCard icon={Play} label="In progress" value="2" color="purple" trend="12%" /><StatCard icon={CheckCircle2} label="Completed" value="1" color="green" footnote="Keep the momentum going" /><StatCard icon={FileText} label="Pending assignments" value="2" color="orange" footnote="Next due Nov 28" /><StatCard icon={CalendarDays} label="Upcoming assessments" value="1" color="purple" footnote="Next Nov 27" /><StatCard icon={Award} label="Certifications earned" value="1" color="green" footnote="Azure AI Fundamentals" /></div>
     <div className="dashboard-grid"><section className="panel progress-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR JOURNEY</div><h2>My learning progress</h2></div><button className="link-button" onClick={() => onNavigate('learning')}>View all <ArrowRight size={15} /></button></div><div className="journey-progress"><div className="progress-ring"><div><b>42%</b><small>overall</small></div></div><div className="journey-copy"><strong>You're building great habits.</strong><p>You've completed <b>1 of 4</b> courses. Keep it up!</p><div className="mini-legend"><span><i className="legend-blue" /> In progress <b>2</b></span><span><i className="legend-green" /> Completed <b>1</b></span><span><i className="legend-grey" /> Not started <b>1</b></span></div></div></div><div className="course-progress-list">{enrolled.slice(0, 3).map((course) => <div className="progress-course-row" key={course.id}><div className={`tiny-course-icon art-${course.color}`}>{course.icon}</div><div className="progress-course-info"><div><b>{course.title}</b><span>{course.progress}%</span></div><ProgressBar value={course.progress} /></div><button className="icon-btn" onClick={() => onCourse(course.id)} aria-label={`Continue ${course.title}`}><ArrowRight size={16} /></button></div>)}</div></section>
       <section className="panel deadline-panel"><div className="panel-heading"><div><div className="eyebrow">STAY ON TRACK</div><h2>Upcoming deadlines</h2></div><button className="icon-btn" onClick={() => onNavigate('assignments')} aria-label="More deadlines"><MoreHorizontal size={19} /></button></div><div className="deadline-highlight"><div className="deadline-date"><b>28</b><span>NOV</span></div><div><span className="deadline-type">ASSIGNMENT</span><h3>Cloud architecture diagram</h3><p>Azure Fundamentals · Due in 2 days</p></div></div><div className="deadline-item"><div className="deadline-bullet purple-bullet" /><div><b>Azure Fundamentals assessment</b><span>Nov 27 · 10:00 AM</span></div><span className="due-pill">Tomorrow</span></div><div className="deadline-item"><div className="deadline-bullet green-bullet" /><div><b>Identity & access review</b><span>Azure Administrator · Nov 30</span></div></div><button className="deadline-footer" onClick={() => onNavigate('assignments')}>See all deadlines <ArrowRight size={14} /></button></section>
       <section className="panel recommended-panel"><div className="panel-heading"><div><div className="eyebrow">PICKED FOR YOU</div><h2>Recommended courses</h2></div><button className="link-button" onClick={() => onNavigate('catalog')}>Explore catalog <ArrowRight size={15} /></button></div><div className="recommended-grid">{courses.filter((course) => !course.enrolled).slice(0, 2).map((course) => <div className="recommend-card" key={course.id}><CourseArt course={course} /><div className="recommend-copy"><span className="tag">{course.category}</span><h3>{course.title}</h3><p>{course.duration} · {course.difficulty}</p><button onClick={() => onCourse(course.id)}>Explore course <ArrowRight size={14} /></button></div></div>)}</div></section>
-      <section className="panel activity-panel"><div className="panel-heading"><div><div className="eyebrow">THE LATEST</div><h2>Recent activity</h2></div><button className="icon-btn" aria-label="More activity"><MoreHorizontal size={19} /></button></div><div className="activity-list"><ActivityRow icon={CheckCircle2} color="green" title="Lesson completed" text="Cloud deployment models · Azure Fundamentals" time="Today, 9:42 AM" /><ActivityRow icon={FileCheck2} color="blue" title="Assignment submitted" text="AI responsible use reflection" time="Yesterday" /><ActivityRow icon={Award} color="orange" title="Certification earned" text="Azure AI Fundamentals" time="Nov 18" /></div></section></div>
+      <section className="panel activity-panel"><div className="panel-heading"><div><div className="eyebrow">THE LATEST</div><h2>Recent activity</h2></div><button className="icon-btn" aria-label="Go to my learning" onClick={() => onNavigate('learning')}><MoreHorizontal size={19} /></button></div><div className="activity-list"><ActivityRow icon={CheckCircle2} color="green" title="Lesson completed" text="Cloud deployment models · Azure Fundamentals" time="Today, 9:42 AM" /><ActivityRow icon={FileCheck2} color="blue" title="Assignment submitted" text="AI responsible use reflection" time="Yesterday" /><ActivityRow icon={Award} color="orange" title="Certification earned" text="Azure AI Fundamentals" time="Nov 18" /></div></section></div>
   </>;
 }
 function ActivityRow({ icon: Icon, color, title, text, time }) { return <div className="activity-row"><div className={`activity-icon ${color}`}><Icon size={16} /></div><div><b>{title}</b><p>{text}</p></div><time>{time}</time></div>; }
@@ -681,7 +673,7 @@ function Results({ score, answers, completedAt, onRetry }) {
   return <><PageHeader eyebrow="ASSESSMENT COMPLETE" title="Your results" description="Azure Fundamentals · Knowledge check" /><div className="result-layout"><div className={`result-card ${passed ? 'passed' : 'failed'}`}><div className="result-icon">{passed ? <CheckCircle2 size={28} /> : <Activity size={28} />}</div><div className="eyebrow">{passed ? 'NICE WORK' : 'KEEP PRACTICING'}</div><h2>{passed ? 'You passed!' : 'Not quite there yet'}</h2><p>{passed ? 'You’ve demonstrated a solid understanding of Azure fundamentals.' : 'Review your course material and try again when you’re ready.'}</p><div className="result-score"><strong>{Math.round(score / quizQuestions.length * 100)}<small>%</small></strong><span>YOUR SCORE</span></div><div className="result-threshold"><span>Passing score</span><b>70%</b></div><ProgressBar value={score / quizQuestions.length * 100} color={passed ? 'green' : 'orange'} /><div className="result-date"><CalendarDays size={14} /> Completed {completedAt ? new Date(completedAt).toLocaleString() : 'just now'}</div><Button onClick={onRetry}>{passed ? 'Back to assessments' : 'Try again'} <ArrowRight size={15} /></Button></div><div className="panel result-breakdown"><div className="eyebrow">PERFORMANCE BREAKDOWN</div><h2>Question summary</h2>{quizQuestions.map((question, index) => { const selected = answers[index]; const isCorrect = question.type === 'multi' ? JSON.stringify([...(selected || [])].sort()) === JSON.stringify([...question.answer].sort()) : selected === question.answer; return <div className="result-question" key={question.question}><span className={`answer-result-icon ${isCorrect ? 'correct' : 'incorrect'}`}>{isCorrect ? <Check size={15} /> : <X size={15} />}</span><div><b>Question {index + 1}</b><p>{question.question}</p></div><span className={isCorrect ? 'result-correct-label' : 'result-wrong-label'}>{isCorrect ? 'Correct' : 'Review'}</span></div>; })}<div className="result-review-note"><Sparkles size={16} /> Keep learning — each attempt is a chance to grow.</div></div></div></>;
 }
 
-function Certifications({ courses: courseList, onDownload, onCourse }) {
+function Certifications({ courses: courseList, displayName, onDownload, onCourse }) {
   const inProgress = courseList.filter((course) => course.enrolled && course.progress > 0 && course.progress < 100);
   return (
     <>
@@ -691,7 +683,7 @@ function Certifications({ courses: courseList, onDownload, onCourse }) {
       <div className="earned-cert-card">
         <div className="earned-cert-art">
           <div className="cert-rosette"><Award size={25} /></div>
-          <div className="certificate-preview-copy"><span>LEARNING HUB</span><small>SAMPLE CERTIFICATE</small><b>Kranthi Thimmayya</b><p>Azure AI Fundamentals</p><i>November 18, 2026</i></div>
+          <div className="certificate-preview-copy"><span>LEARNING HUB</span><small>SAMPLE CERTIFICATE</small><b>{displayName}</b><p>Azure AI Fundamentals</p><i>November 18, 2026</i></div>
           <div className="qr-placeholder">QR</div>
         </div>
         <div className="earned-cert-copy">
@@ -732,33 +724,36 @@ function Notifications({ readIds, filter, setFilter, onReadAll, onRead, onSettin
   </>;
 }
 
-function ProfilePage({ profile, account, mode, onChange, onSave }) {
+function ProfilePage({ profile, account, role, onSave }) {
+  const [draft, setDraft] = useState(profile);
+  useEffect(() => setDraft(profile), [profile]);
+  const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
   return <>
-    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={<Button icon={Check} onClick={onSave}>Save changes</Button>} />
-    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
-      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{profile.displayName}</h2><p>{profile.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> Learning participant</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>{mode === 'demo' ? 'Demo account' : 'Organizational account'}</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.username || 'kranthi@example.com'}</b></div></section>
+    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={<Button icon={Check} onClick={() => onSave(draft)}>Save changes</Button>} />
+    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
+      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{draft.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{draft.displayName}</h2><p>{draft.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> {role}</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>Organizational account</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.email}</b></div></section>
       <section className="panel profile-form-panel"><div className="eyebrow">PERSONAL INFORMATION</div><h2>Profile details</h2><p className="form-description">Your email and identity are managed by your sign-in provider.</p>
         <div className="form-grid">
-          <label className="field-label">Display name<input value={profile.displayName} onChange={(event) => onChange('displayName', event.target.value)} required maxLength={80} /></label>
-          <label className="field-label">Email address<input value={account?.username || 'kranthi@example.com'} readOnly disabled /></label>
-          <label className="field-label">Job title<input value={profile.designation} onChange={(event) => onChange('designation', event.target.value)} maxLength={100} /></label>
-          <label className="field-label">Department<input value={profile.department} onChange={(event) => onChange('department', event.target.value)} maxLength={80} /></label>
-          <label className="field-label">Phone number<input type="tel" value={profile.phone} onChange={(event) => onChange('phone', event.target.value)} maxLength={30} /></label>
-          <label className="field-label">Employee ID<input value={profile.employeeId} readOnly disabled /></label>
-          <label className="field-label">Manager<input value={profile.manager} readOnly disabled /></label>
+          <label className="field-label">Display name<input value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} required maxLength={80} /></label>
+          <label className="field-label">Email address<input value={account?.email || ''} readOnly disabled /></label>
+          <label className="field-label">Job title<input value={draft.designation} onChange={(event) => update('designation', event.target.value)} maxLength={100} /></label>
+          <label className="field-label">Department<input value={draft.department} onChange={(event) => update('department', event.target.value)} maxLength={80} /></label>
+          <label className="field-label">Phone number<input type="tel" value={draft.phone} onChange={(event) => update('phone', event.target.value)} maxLength={30} /></label>
+          <label className="field-label">Employee ID<input value={draft.employeeId} readOnly disabled /></label>
+          <label className="field-label">Manager<input value={draft.manager} readOnly disabled /></label>
         </div>
-        <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile edits are saved locally in this prototype.</span><Button type="submit" icon={Check}>Save profile</Button></div>
+        <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile changes are saved by your organization’s Learning Hub API.</span><Button type="submit" icon={Check}>Save profile</Button></div>
       </section>
     </form>
   </>;
 }
 
-function AccountSettings({ account, role, mode, onSignOut }) {
+function AccountSettings({ account, role, onSignOut }) {
   return <>
     <PageHeader eyebrow="SECURITY & ACCOUNT" title="Account Settings" description="Review your sign-in method and account details." />
     <div className="settings-grid">
-      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>Identity credentials are controlled by your configured sign-in provider.</p><div className="setting-detail-row"><span>Email address</span><b>{account?.username || 'kranthi@example.com'}</b></div><div className="setting-detail-row"><span>Provider</span><b>{mode === 'demo' ? 'Local demo sign-in' : 'Microsoft Entra ID'}</b></div><div className="setting-detail-row"><span>Current role</span><b>{role}{mode === 'demo' ? ' (preview)' : ''}</b></div><div className="integration-note"><ShieldCheck size={16} /> This frontend role display is not a security boundary. Protect APIs with server-side authorization.</div><Button variant="secondary" icon={LogOut} onClick={onSignOut}>Sign out</Button></section>
-      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>Authentication settings</h2><p>{mode === 'demo' ? 'This prototype does not store or validate passwords. Demo sign-in accepts any email and password.' : 'Password, MFA, and recovery options are managed by your organization.'}</p><div className="security-status"><CheckCircle2 size={17} /><span><b>{mode === 'demo' ? 'Demo authentication' : 'Organization-managed identity'}</b><small>{mode === 'demo' ? 'No password is saved in browser storage.' : 'Configured authentication uses Microsoft Entra ID.'}</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> Add Entra conditional access, MFA, and role assignment through tenant policy before production use.</div></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>Identity credentials are controlled by Microsoft Entra ID. Application access and role are provided by the Learning Hub API.</p><div className="setting-detail-row"><span>Email address</span><b>{account?.email}</b></div><div className="setting-detail-row"><span>Provider</span><b>Microsoft Entra ID</b></div><div className="setting-detail-row"><span>Application role</span><b>{role}</b></div><div className="integration-note"><ShieldCheck size={16} /> The API must validate every access token and enforce the role returned for this account.</div><Button variant="secondary" icon={LogOut} onClick={onSignOut}>Sign out</Button></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>Organization-managed security</h2><p>Your organization handles password, MFA, conditional access, and recovery policies.</p><div className="security-status"><CheckCircle2 size={17} /><span><b>Microsoft Entra ID</b><small>Credentials are entered only on Microsoft sign-in pages.</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> Session tokens use the MSAL session storage cache and are not written to localStorage.</div></section>
     </div>
   </>;
 }
@@ -782,34 +777,30 @@ function NotificationSettings({ preferences, onChange }) {
 
 function HelpPage() {
   return <>
-    <PageHeader eyebrow="SUPPORT" title="Help and Support" description="Find answers to common questions about this learning portal demo." />
+    <PageHeader eyebrow="SUPPORT" title="Help and Support" description="Find answers about sign-in and the learning portal prototype." />
     <div className="settings-grid"><section className="panel help-content-panel"><div className="eyebrow">FREQUENTLY ASKED QUESTIONS</div><h2>How can we help?</h2>
       <details><summary>How do I save my learning progress?</summary><p>Course enrollment, completed lessons, assignment metadata, assessment drafts, and preferences are stored in this browser for the demo.</p></details>
       <details><summary>Are uploaded assignment files stored?</summary><p>No. File contents stay in the current browser session. Only the filename and submission status are recorded in local demo state.</p></details>
       <details><summary>Are the certificates official?</summary><p>No. Certificates in this prototype are sample demonstrations and are not Microsoft credentials.</p></details>
-      <details><summary>Who can access administrator tools?</summary><p>Role previews only adjust the interface in this prototype. Production APIs must independently authenticate users and enforce authorization.</p></details>
-      </section><section className="panel settings-panel"><div className="settings-panel-icon"><LifeBuoy size={20} /></div><div className="eyebrow">CONTACT SUPPORT</div><h2>Need more help?</h2><p>Contact your learning program administrator for account or course questions.</p><a className="button button-secondary support-link" href="mailto:learning-support@example.com"><Mail size={16} /> Email learning support</a><div className="integration-note"><CircleHelp size={16} /> Demo support contact. Replace with your organization's support channel.</div></section></div>
+      <details><summary>Who can access administrator tools?</summary><p>The Learning Hub API assigns the application role returned after sign-in. The API must enforce authorization for every request; administrator screens in this prototype are not connected to user-management services.</p></details>
+      </section><section className="panel settings-panel"><div className="settings-panel-icon"><LifeBuoy size={20} /></div><div className="eyebrow">CONTACT SUPPORT</div><h2>Need more help?</h2><p>Contact your learning program administrator for account or course questions.</p><div className="integration-note"><CircleHelp size={16} /> Organization support contact is pending configuration.</div></section></div>
   </>;
 }
 
 function AboutPage() {
   return <>
-    <PageHeader eyebrow="ABOUT THIS EXPERIENCE" title="Microsoft Learning Hub" description="A learning management portal prototype for stakeholder demonstration." />
-    <section className="panel about-panel"><div className="about-brand-mark"><BookOpen size={24} /></div><div><div className="eyebrow">DEMO PROTOTYPE</div><h2>Built to explore learning workflows</h2><p>This responsive prototype demonstrates course discovery, assignments, assessments, certification tracking, account preferences, and role-based interface previews.</p><div className="integration-note"><ShieldCheck size={16} /> Not an official Microsoft product. Microsoft names are used only to describe sample learning content; no Microsoft logo or endorsement is implied.</div><div className="about-tags"><span>React</span><span>Vite</span><span>Mock data</span><span>Optional Entra configuration</span></div></div></section>
+    <PageHeader eyebrow="ABOUT THIS EXPERIENCE" title="Microsoft Learning Hub" description="An organizational learning portal." />
+    <section className="panel about-panel"><div className="about-brand-mark"><BookOpen size={24} /></div><div><div className="eyebrow">ORGANIZATIONAL ACCESS</div><h2>Learning Hub</h2><p>Sign-in and application access use Microsoft Entra ID and an authorized Learning Hub API.</p><div className="integration-note"><ShieldCheck size={16} /> This site is not an official Microsoft product. Microsoft names describe sample learning content; no Microsoft logo or endorsement is implied.</div><div className="about-tags"><span>React</span><span>Vite</span><span>Microsoft Entra ID</span><span>Learning Hub API</span></div></div></section>
   </>;
 }
 
 function AccessDenied({ onBack }) {
-  return <section className="panel access-denied-panel"><div className="settings-panel-icon"><LockKeyhole size={21} /></div><div className="eyebrow">ACCESS UNAVAILABLE</div><h2>This workspace is not available for your role</h2><p>Switch to an authorized demo role or return to your dashboard. Production access must be enforced by the backend.</p><Button onClick={onBack}>Return to dashboard <ArrowRight size={15} /></Button></section>;
-}
-
-function DeprecatedNotifications({ read, setRead }) {
-  return <><PageHeader eyebrow="STAY IN THE LOOP" title="Notifications" description="The latest updates on your learning, submissions, and upcoming deadlines." action={<Button variant="secondary" onClick={() => setRead(true)}>Mark all as read <Check size={15} /></Button>} /><div className="notification-toolbar"><div className="tabs"><button className="selected">All <span>4</span></button><button>Unread <span>{read ? '0' : '2'}</span></button></div><button className="link-button"><Settings size={14} /> Notification settings</button></div><div className="notification-list">{notifications.map((item, index) => { const Icon = ({ CalendarDays, FileCheck2, Award, BookOpen })[item.icon]; return <article className={`notification-card ${item.unread && !read ? 'unread' : ''}`} key={item.title}><div className={`notification-icon notification-${index}`}><Icon size={19} /></div><div className="notification-copy"><div><b>{item.title}</b>{item.unread && !read && <i className="unread-dot" />}</div><p>{item.text}</p><span>{item.time}</span></div><button className="icon-btn" aria-label="Notification options"><MoreHorizontal size={19} /></button></article>; })}</div><div className="notifications-end"><CheckCircle2 size={17} /> You're all caught up!</div></>;
+  return <section className="panel access-denied-panel"><div className="settings-panel-icon"><LockKeyhole size={21} /></div><div className="eyebrow">ACCESS UNAVAILABLE</div><h2>This workspace is not available for your account</h2><p>Your application role does not grant access to this area. Contact your administrator if you believe you need access.</p><Button onClick={onBack}>Return to dashboard <ArrowRight size={15} /></Button></section>;
 }
 
 function Instructor({ alert }) {
   const [tab, setTab] = useState('Overview');
-  return <><PageHeader eyebrow="TEACHING WORKSPACE" title="Instructor dashboard" description="Manage your courses, support learners, and review submissions." action={<Button icon={Plus} onClick={() => alert('Course creation is a demo interaction. Backend integration can be added here.')}>Create a course</Button>} /><div className="role-banner"><BriefcaseBusiness size={17} /><span><b>Instructor role preview</b> — Switch roles from your profile menu in the sidebar.</span></div><div className="stats-grid"><StatCard icon={BookOpen} label="Active courses" value="6" trend="1" /><StatCard icon={Users} label="Enrolled learners" value="248" trend="18%" color="purple" /><StatCard icon={FileCheck2} label="To review" value="12" color="orange" footnote="Across 3 courses" /><StatCard icon={Activity} label="Avg. completion" value="76%" color="green" trend="4%" /></div><div className="tabs instructor-tabs">{['Overview', 'My courses', 'Submissions'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}{item === 'Submissions' && <span className="tab-count">12</span>}</button>)}</div>{tab === 'Overview' ? <div className="instructor-grid"><div className="panel"><div className="panel-heading"><div><div className="eyebrow">LEARNER ACTIVITY</div><h2>Course engagement</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option></select></div><EngagementChart /></div><div className="panel review-panel"><div className="panel-heading"><div><div className="eyebrow">NEEDS YOUR ATTENTION</div><h2>Submissions to review</h2></div><span className="count-badge">12</span></div>{['Cloud architecture diagram', 'Identity & access review', 'AI responsible use reflection'].map((title, index) => <div className="review-row" key={title}><div className="review-avatar">{['JR', 'AM', 'DK'][index]}</div><div><b>{title}</b><span>{['Jordan Rivera', 'Avery Morgan', 'Devon Kim'][index]} · {index + 1} day ago</span></div><button className="link-button" onClick={() => alert('Submission review is a simulated demo action.')}>Review <ArrowRight size={13} /></button></div>)}</div></div> : <div className="panel instructor-table">{tab === 'Submissions' ? <Assignments assignments={initialAssignments.filter((item) => item.status === 'Submitted' || item.status === 'In Progress')} onOpen={() => alert('Submission grading is simulated in this demo.')} /> : <div className="catalog-grid">{courses.slice(0, 3).map((course) => <CourseCard key={course.id} course={course} onCourse={() => alert(`Managing ${course.title}`)} alert={alert} />)}</div>}</div>}</>;
+  return <><PageHeader eyebrow="TEACHING WORKSPACE" title="Instructor dashboard" description="Manage your courses, support learners, and review submissions." action={<Button icon={Plus} onClick={() => alert('Course creation is unavailable until the instructor API is configured.')}>Create a course</Button>} /><div className="role-banner"><BriefcaseBusiness size={17} /><span><b>Instructor tools are not connected to the Learning Hub API.</b> Dashboard metrics and course/submission records shown below are sample content only.</span></div><div className="stats-grid"><StatCard icon={BookOpen} label="Active courses" value="6" trend="1" /><StatCard icon={Users} label="Enrolled learners" value="248" trend="18%" color="purple" /><StatCard icon={FileCheck2} label="To review" value="12" color="orange" footnote="Across 3 courses" /><StatCard icon={Activity} label="Avg. completion" value="76%" color="green" trend="4%" /></div><div className="tabs instructor-tabs">{['Overview', 'My courses', 'Submissions'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}{item === 'Submissions' && <span className="tab-count">12</span>}</button>)}</div>{tab === 'Overview' ? <div className="instructor-grid"><div className="panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE LEARNER ACTIVITY</div><h2>Course engagement</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option></select></div><EngagementChart /></div><div className="panel review-panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE SUBMISSIONS</div><h2>Submissions to review</h2></div><span className="count-badge">12</span></div>{['Cloud architecture diagram', 'Identity & access review', 'AI responsible use reflection'].map((title, index) => <div className="review-row" key={title}><div className="review-avatar">{['JR', 'AM', 'DK'][index]}</div><div><b>{title}</b><span>Example submission · {index + 1} day ago</span></div><button className="link-button" onClick={() => alert('Submission review requires an instructor API that is not configured.')}>Review <ArrowRight size={13} /></button></div>)}</div></div> : <div className="panel instructor-table">{tab === 'Submissions' ? <Assignments assignments={initialAssignments.filter((item) => item.status === 'Submitted' || item.status === 'In Progress')} onOpen={() => alert('Submission grading requires an instructor API that is not configured.')} /> : <div className="catalog-grid">{courses.slice(0, 3).map((course) => <CourseCard key={course.id} course={course} onCourse={() => alert('Course management requires an instructor API that is not configured.')} alert={alert} />)}</div>}</div>}</>;
 }
 
 function EngagementChart() {
@@ -817,7 +808,19 @@ function EngagementChart() {
   return <div className="engagement-chart"><div className="chart-y-labels"><span>300</span><span>200</span><span>100</span><span>0</span></div><div className="chart-bars">{heights.map((height, index) => <div className="chart-column" key={index}><span style={{ height: `${height}%` }} /><small>{['W1', 'W2', 'W3', 'W4'][index % 4]}</small></div>)}</div></div>;
 }
 function Admin({ onNavigate }) {
-  return <><PageHeader eyebrow="ORGANIZATION OVERVIEW" title="Admin dashboard" description="A real-time view of learning across your organization." action={<Button variant="secondary" icon={Download} onClick={() => onNavigate('reports')}>Export report</Button>} /><div className="role-banner admin-banner"><ShieldCheck size={17} /><span><b>Administrator role preview</b> — Explore user, course, and reporting management tools.</span></div><div className="stats-grid admin-stats"><StatCard icon={Users} label="Registered learners" value="2,486" trend="12%" /><StatCard icon={Activity} label="Active this month" value="1,842" trend="8%" color="green" /><StatCard icon={BookOpen} label="Available courses" value="34" trend="4" color="purple" /><StatCard icon={Award} label="Certifications issued" value="628" trend="16%" color="orange" /></div><div className="admin-grid"><section className="panel admin-chart-panel"><div className="panel-heading"><div><div className="eyebrow">LEARNING ENGAGEMENT</div><h2>Organization activity</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option><option>Last 90 days</option></select></div><EngagementChart /></section><section className="panel completion-panel"><div className="panel-heading"><div><div className="eyebrow">LEARNING HEALTH</div><h2>Course completion</h2></div><button className="icon-btn" aria-label="Course completion details"><MoreHorizontal size={18} /></button></div><div className="completion-big"><b>74<span>%</span></b><small>Average completion rate</small></div><div className="completion-breakdown"><span><i className="legend-green" /> Completed <b>1,298</b></span><span><i className="legend-blue" /> In progress <b>906</b></span><span><i className="legend-grey" /> Not started <b>282</b></span></div></section></div><div className="admin-bottom-grid"><section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEEDS ATTENTION</div><h2>Operational overview</h2></div></div><div className="admin-action-row"><FileCheck2 size={18} /><span><b>Pending assignments</b><small>Requires instructor review</small></span><strong>42</strong><button className="link-button" onClick={() => onNavigate('assignments')}>View <ArrowRight size={13} /></button></div><div className="admin-action-row"><CircleHelp size={18} /><span><b>Assessment pass rate</b><small>Across active assessments</small></span><strong>86%</strong><button className="link-button" onClick={() => onNavigate('reports')}>View <ArrowRight size={13} /></button></div></section><section className="panel admin-quick-actions"><div className="eyebrow">QUICK ACTIONS</div><h2>Manage your hub</h2><button onClick={() => onNavigate('users')}><Users size={17} /><span><b>Manage users</b><small>Roles and access</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('catalog')}><BookOpen size={17} /><span><b>Manage courses</b><small>Catalog and content</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('reports')}><BarChart3 size={17} /><span><b>View reports</b><small>Engagement analytics</small></span><ArrowRight size={15} /></button></section></div></>;
+  return <>
+    <PageHeader eyebrow="ORGANIZATION OVERVIEW" title="Admin dashboard" description="A summary of learning across your organization." action={<Button variant="secondary" icon={Download} onClick={() => onNavigate('reports')}>Open reports</Button>} />
+    <div className="role-banner admin-banner"><ShieldCheck size={17} /><span><b>Administrator tools are not connected to the Learning Hub API.</b> Dashboard metrics below are sample content only.</span></div>
+    <div className="stats-grid admin-stats"><StatCard icon={Users} label="Registered learners" value="2,486" trend="12%" /><StatCard icon={Activity} label="Active this month" value="1,842" trend="8%" color="green" /><StatCard icon={BookOpen} label="Available courses" value="34" trend="4" color="purple" /><StatCard icon={Award} label="Certifications issued" value="628" trend="16%" color="orange" /></div>
+    <div className="admin-grid">
+      <section className="panel admin-chart-panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE LEARNING ENGAGEMENT</div><h2>Organization activity</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option><option>Last 90 days</option></select></div><EngagementChart /></section>
+      <section className="panel completion-panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE LEARNING HEALTH</div><h2>Course completion</h2></div><button className="icon-btn" aria-label="Course completion details" onClick={() => onNavigate('reports')}><MoreHorizontal size={18} /></button></div><div className="completion-big"><b>74<span>%</span></b><small>Average completion rate</small></div><div className="completion-breakdown"><span><i className="legend-green" /> Completed <b>1,298</b></span><span><i className="legend-blue" /> In progress <b>906</b></span><span><i className="legend-grey" /> Not started <b>282</b></span></div></section>
+    </div>
+    <div className="admin-bottom-grid">
+      <section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEEDS ATTENTION · SAMPLE METRICS</div><h2>Operational overview</h2></div></div><div className="admin-action-row"><FileCheck2 size={18} /><span><b>Pending assignments</b><small>Requires instructor review</small></span><strong>42</strong><button className="link-button" onClick={() => onNavigate('reports')}>View report</button></div><div className="admin-action-row"><CircleHelp size={18} /><span><b>Assessment pass rate</b><small>Across active assessments</small></span><strong>86%</strong><button className="link-button" onClick={() => onNavigate('reports')}>View <ArrowRight size={13} /></button></div></section>
+      <section className="panel admin-quick-actions"><div className="eyebrow">QUICK ACTIONS</div><h2>Manage your hub</h2><button onClick={() => onNavigate('users')}><Users size={17} /><span><b>Manage users</b><small>Roles and access</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('catalog')}><BookOpen size={17} /><span><b>Manage courses</b><small>Catalog and content</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('reports')}><BarChart3 size={17} /><span><b>View reports</b><small>Engagement analytics</small></span><ArrowRight size={15} /></button></section>
+    </div>
+  </>;
 }
 function BackgroundJobs({ alert }) {
   const [runningJob, setRunningJob] = useState('');
@@ -829,37 +832,11 @@ function BackgroundJobs({ alert }) {
   ];
   return <section className="panel jobs-panel"><div className="panel-heading"><div><div className="eyebrow">AUTOMATION & OPERATIONS</div><h2>Background job queue</h2><p>Demo orchestration for grading, certificate generation, reminders, and reporting.</p></div><span className="job-health"><i /> All systems operational</span></div><div className="job-grid">{jobs.map((job) => { const Icon = job.icon; const isRunning = runningJob === job.title; return <article className="job-card" key={job.title}><div className="job-card-top"><div className="job-icon"><Icon size={17} /></div><span className={`job-status ${isRunning ? 'job-running' : ''}`}><i />{isRunning ? 'Running' : job.status}</span></div><h3>{job.title}</h3><p>{job.detail}</p><div className="job-card-bottom"><span>{job.frequency}</span><button disabled={isRunning} onClick={() => { setRunningJob(job.title); alert(`${job.title} started in demo mode.`); window.setTimeout(() => setRunningJob(''), 1600); }}>{isRunning ? 'Running…' : 'Run now'} <ArrowRight size={13} /></button></div></article>; })}</div></section>;
 }
-function UsersPage({ alert }) {
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('All roles');
-  const [usersList, setUsersList] = useState([{ name: 'Kranthi Thimmayya', email: 'kranthi@example.com', role: 'Student', status: 'Active', initials: 'KT' }, { name: 'Jordan Rivera', email: 'jordan.rivera@contoso.com', role: 'Instructor', status: 'Active', initials: 'JR' }, { name: 'Avery Morgan', email: 'avery.morgan@contoso.com', role: 'Student', status: 'Active', initials: 'AM' }, { name: 'Devon Kim', email: 'devon.kim@contoso.com', role: 'Student', status: 'Pending', initials: 'DK' }, { name: 'Samira Ali', email: 'samira.ali@contoso.com', role: 'Administrator', status: 'Active', initials: 'SA' }]);
-  const filtered = usersList.filter((user) => `${user.name} ${user.email}`.toLowerCase().includes(search.toLowerCase()) && (roleFilter === 'All roles' || user.role === roleFilter));
-  return (
-    <>
-      <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description="Manage learners, instructors, and administrator access." action={<Button icon={Plus} onClick={() => alert('Invite user flow is a simulated demo action.')}>Invite users</Button>} />
-      <div className="stats-grid user-stats"><StatCard icon={Users} label="Total users" value="2,486" /><StatCard icon={GraduationCap} label="Students" value="2,412" color="purple" /><StatCard icon={BriefcaseBusiness} label="Instructors" value="68" color="green" /><StatCard icon={Clock3} label="Pending invites" value="6" color="orange" /></div>
-      <div className="panel users-panel">
-        <div className="panel-heading">
-          <div><div className="eyebrow">ALL USERS</div><h2>People <span className="count-badge">2,486</span></h2></div>
-          <div className="table-toolbar">
-            <label className="table-search"><Search size={15} /><input placeholder="Search users..." value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-            <select className="select-simple" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option>All roles</option><option>Student</option><option>Instructor</option><option>Administrator</option></select>
-            <Button variant="secondary" icon={Filter} onClick={() => { setSearch(''); setRoleFilter('All roles'); }}>Clear filters</Button>
-          </div>
-        </div>
-        <div className="table-wrap"><table className="data-table">
-          <thead><tr><th>USER</th><th>ROLE</th><th>STATUS</th><th>LAST ACTIVE</th><th></th></tr></thead>
-          <tbody>{filtered.map((user) => <tr key={user.email}>
-            <td><div className="user-cell"><div className="review-avatar">{user.initials}</div><span><b>{user.name}</b><small>{user.email}</small></span></div></td>
-            <td><select className="role-select" value={user.role} onChange={(event) => { setUsersList((list) => list.map((item) => item.email === user.email ? { ...item, role: event.target.value } : item)); alert(`${user.name}'s role updated`); }}><option>Student</option><option>Instructor</option><option>Administrator</option></select></td>
-            <td><span className={`status-pill status-${user.status.toLowerCase()}`}><i />{user.status}</span></td><td>{user.name === 'Kranthi Thimmayya' ? 'Just now' : 'Today'}</td>
-            <td><button className="icon-btn" onClick={() => alert(`User options for ${user.name}`)} aria-label={`Options for ${user.name}`}><MoreHorizontal size={19} /></button></td>
-          </tr>)}</tbody>
-        </table></div>
-        <div className="table-pagination"><span>Showing {filtered.length} of 2,486 users</span><div><button disabled><ChevronLeft size={15} /></button><b>1</b><button>2</button><button>3</button><span>...</span><button>249</button><button><ChevronRight size={15} /></button></div></div>
-      </div>
-    </>
-  );
+function UsersPage() {
+  return <>
+    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description="Manage learners, instructors, and administrator access." />
+    <section className="panel access-denied-panel"><div className="settings-panel-icon"><Users size={21} /></div><div className="eyebrow">ADMIN API REQUIRED</div><h2>User directory is not connected</h2><p>This page cannot list users or change roles until an administrator API is configured. Role assignments must be persisted and authorized by the server; this browser cannot grant access.</p></section>
+  </>;
 }
 function Reports({ date, setDate }) {
   const [reportTab, setReportTab] = useState('Engagement');

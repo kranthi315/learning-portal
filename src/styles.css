@@ -699,8 +699,6 @@ a { color: inherit; }
 .entra-mark span:nth-child(2) { background: #58a3eb; }
 .entra-mark span:nth-child(3) { background: #72b6e9; }
 .entra-mark span:nth-child(4) { background: #3178ca; }
-.demo-note { display: flex; align-items: center; gap: 7px; margin-top: 15px; padding: 10px; border: 1px solid #e7effb; border-radius: 6px; color: #7385a0; background: #f7faff; font-size: 8px; }
-.demo-note svg { color: #5681bf; }
 .login-terms { margin-top: 17px; color: #9aa3ae; font-size: 8px; line-height: 1.6; }
 .login-terms a { color: #5d79a4; text-decoration: none; }
 .login-copyright { position: absolute; right: 12%; bottom: 22px; left: 12%; color: #a3acb7; font-size: 8px; text-align: center; }
@@ -976,4 +974,24 @@ a { color: inherit; }
   .about-panel { flex-direction: column; padding: 17px; }
   .notification-card { align-items: flex-start; flex-wrap: wrap; }
   .notification-read-button { margin-left: 46px; }
+}
+.input-wrap.input-error { border-color: #b94a48; box-shadow: 0 0 0 2px #b94a4818; }
+.field-error { margin: 5px 0 0; color: #a43838; font-size: 9px; }
+.identity-note { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0 14px; padding: 10px; border: 1px solid #e7effb; border-radius: 6px; color: #657b98; background: #f7faff; font-size: 8px; line-height: 1.5; }
+.identity-note svg { flex: 0 0 auto; color: #5681bf; }
+.recovery-actions { margin-top: 15px; }
+.recovery-link { text-decoration: none; }
+.recovery-note { color: #7d8998; font-size: 8px; line-height: 1.5; }
+.login-spinner { width: 14px; height: 14px; flex: 0 0 auto; display: inline-block; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: login-spin .7s linear infinite; }
+@keyframes login-spin { to { transform: rotate(360deg); } }
+.auth-loading .login-spinner { margin-right: 9px; color: #1769e0; }
+.login-submit:disabled { justify-content: center; }
+.login-submit:disabled svg { position: static; margin-left: 6px; }
+.login-terms span { margin: 0 5px; }
+.role-banner .auth-state-note { font-weight: 400; }
+.field-error, .login-error { overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .login-form h2 { font-size: 20px; }
+  .login-submit { min-height: 42px; white-space: normal; }
+  .login-terms { line-height: 1.8; }
 }

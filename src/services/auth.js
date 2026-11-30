@@ -1,24 +1,32 @@
-import { PublicClientApplication } from '@azure/msal-browser';
+import { InteractionRequiredAuthError, PublicClientApplication } from '@azure/msal-browser';
 
-const clientId = import.meta.env.VITE_ENTRA_CLIENT_ID;
-const authority = import.meta.env.VITE_ENTRA_AUTHORITY || 'https://login.microsoftonline.com/organizations';
-
-export const authMode = clientId ? 'entra' : 'demo';
+const clientId = import.meta.env.VITE_ENTRA_CLIENT_ID?.trim();
+const authority = import.meta.env.VITE_ENTRA_AUTHORITY?.trim();
+const apiScope = import.meta.env.VITE_ENTRA_API_SCOPE?.trim();
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const redirectUri = import.meta.env.VITE_ENTRA_REDIRECT_URI?.trim() || window.location.origin;
 
 let client;
 let initialization;
 
+export function getAuthConfigurationError() {
+  if (!clientId) return 'Sign-in is not configured. Set VITE_ENTRA_CLIENT_ID for this deployment.';
+  if (!authority) return 'Sign-in is not configured. Set VITE_ENTRA_AUTHORITY to your organization’s Entra authority.';
+  if (!apiBaseUrl) return 'Sign-in is unavailable until VITE_API_BASE_URL is configured for the Learning Hub API.';
+  if (!apiScope) return 'Sign-in is unavailable until VITE_ENTRA_API_SCOPE is configured for the Learning Hub API.';
+  return '';
+}
+
 function getClient() {
-  if (!clientId) {
-    throw new Error('Microsoft Entra sign-in is not configured. Set VITE_ENTRA_CLIENT_ID.');
-  }
+  const configurationError = getAuthConfigurationError();
+  if (configurationError) throw new Error(configurationError);
 
   client ||= new PublicClientApplication({
     auth: {
       clientId,
       authority,
-      redirectUri: import.meta.env.VITE_ENTRA_REDIRECT_URI || window.location.origin,
-      postLogoutRedirectUri: window.location.origin,
+      redirectUri,
+      postLogoutRedirectUri: redirectUri,
     },
     cache: {
       cacheLocation: 'sessionStorage',
@@ -29,7 +37,6 @@ function getClient() {
 }
 
 export function initializeAuth() {
-  if (authMode === 'demo') return Promise.resolve(null);
   initialization ||= (async () => {
     const application = getClient();
     await application.initialize();
@@ -41,29 +48,43 @@ export function initializeAuth() {
   return initialization;
 }
 
-export async function signInWithMicrosoft() {
-  if (authMode !== 'entra') {
-    throw new Error('Microsoft Entra sign-in is unavailable in demo mode.');
-  }
+export async function signInWithMicrosoft(email) {
   const application = getClient();
-  await application.loginRedirect({ scopes: ['openid', 'profile', 'email'] });
+  const scopes = ['openid', 'profile', 'email'];
+  if (apiScope) scopes.push(apiScope);
+  await application.loginRedirect({
+    scopes,
+    ...(email ? { loginHint: email } : {}),
+  });
 }
 
 export async function signOutFromMicrosoft() {
-  if (authMode !== 'entra') return;
   const application = getClient();
   const account = application.getActiveAccount();
-  await application.logoutRedirect(account ? { account } : {});
+  await application.logoutRedirect(account ? { account, postLogoutRedirectUri: redirectUri } : { postLogoutRedirectUri: redirectUri });
 }
 
 export async function getApiAccessToken() {
-  const apiScope = import.meta.env.VITE_ENTRA_API_SCOPE;
   if (!apiScope) {
-    throw new Error('Configure VITE_ENTRA_API_SCOPE to request access to the Azure Functions API.');
+    throw new Error('API access is not configured. Set VITE_ENTRA_API_SCOPE for the Learning Hub API.');
   }
-  const account = getClient().getActiveAccount();
+  const application = getClient();
+  const account = application.getActiveAccount();
   if (!account) throw new Error('Sign in before calling the Learning Hub API.');
 
-  const result = await getClient().acquireTokenSilent({ account, scopes: [apiScope] });
-  return result.accessToken;
+  try {
+    const result = await application.acquireTokenSilent({ account, scopes: [apiScope] });
+    return result.accessToken;
+  } catch (error) {
+    if (error instanceof InteractionRequiredAuthError) {
+      await application.acquireTokenRedirect({ account, scopes: [apiScope] });
+      throw new Error('Redirecting to Microsoft to complete sign-in.');
+    }
+    throw error;
+  }
+}
+
+export function getPasswordResetUrl() {
+  return import.meta.env.VITE_ENTRA_PASSWORD_RESET_URL?.trim()
+    || 'https://passwordreset.microsoftonline.com/';
 }

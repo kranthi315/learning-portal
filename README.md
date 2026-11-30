@@ -1,6 +1,6 @@
-# Microsoft Learning Hub — Demo
+# Microsoft Learning Hub
 
-A responsive React prototype for course discovery, self-paced learning, assignment submission, assessments, certification tracking, account preferences, and instructor/administrator previews. This is a demo experience, not an official Microsoft product.
+A responsive React/Vite learning portal prototype. It is not an official Microsoft product. Course, assignment, assessment, certification, instructor, and reporting data remain sample/local prototype data; this repository does not include an LMS backend or Azure infrastructure.
 
 ## Run locally
 
@@ -9,11 +9,11 @@ npm install
 npm run dev
 ```
 
-By default, sign in with any email address and password. Demo authentication is simulated locally; credentials are not sent to a service. Course enrollment and progress, assignment metadata, assessment drafts/results, notification state, profile details, and preferences are stored in browser storage. Uploaded file contents are not persisted.
+The application has no demo sign-in or password fallback. Authentication is unavailable until an Entra single-page application and a protected Learning Hub API are configured. The user enters their organizational email as a sign-in hint, then enters credentials only on Microsoft's hosted sign-in page. The application does not collect or store passwords.
 
-## Optional Microsoft Entra sign-in
+## Configure Microsoft Entra and the Learning Hub API
 
-The app uses MSAL Browser when `VITE_ENTRA_CLIENT_ID` is set. Register a single-page application in Microsoft Entra ID and configure the redirect URI for the local or deployed origin. Set the client ID and, if required, tenant authority in a local `.env` file:
+Copy `.env.example` to `.env.local` and configure the values for your deployment:
 
 ```env
 VITE_ENTRA_CLIENT_ID=
@@ -21,20 +21,18 @@ VITE_ENTRA_AUTHORITY=https://login.microsoftonline.com/organizations
 VITE_ENTRA_REDIRECT_URI=http://localhost:5173
 VITE_API_BASE_URL=
 VITE_ENTRA_API_SCOPE=
+VITE_ENTRA_PASSWORD_RESET_URL=
 ```
 
-`VITE_ENTRA_API_SCOPE` is an exposed API scope for the Learning Hub API, not a client secret. Do not put secrets in Vite environment variables. Entra authentication only becomes active when configured with a valid app registration and redirect URI.
+- Register the SPA redirect URI in Entra and use the correct authority for your organization's identity configuration. The `organizations` authority allows organizational accounts from multiple tenants to reach the identity provider; it does **not** authorize them to use the Learning Hub.
+- Expose a delegated API scope (for example `api://<API-APPLICATION-ID>/access_as_user`) and set it as `VITE_ENTRA_API_SCOPE`. This is a public scope identifier, not a secret.
+- `VITE_API_BASE_URL` must be the HTTPS origin/path of the Learning Hub API. The frontend calls `GET /api/me` after sign-in and expects JSON containing `userId`, `email`, `displayName`, and a server-assigned `role` (`Student`, `Instructor`, or `Administrator`). Profile updates use `PATCH /api/me/profile`.
+- The API must validate token signature, issuer, audience, tenant, expiry, and required claims; enforce a tenant allowlist/business access policy; map the validated Entra identity to an application user and role on the server; and authorize every operation. Do not trust browser state or an email/login hint for access decisions. Provisioning must not grant an administrator role based on user input.
+- `VITE_ENTRA_PASSWORD_RESET_URL` is optional. When unset, the recovery link points to Microsoft's password-reset service. This does not claim that a reset email was sent; the organization's self-service password-reset policy must be configured at the identity provider.
+- Do not put client secrets, API keys, certificates, or other secrets in Vite environment variables. `VITE_*` values are shipped to browsers.
 
-## Demo workflows
+MSAL stores its browser token cache in `sessionStorage`. There is no Remember Me option, password storage, localStorage token persistence, client-side authentication bypass, or role selector. The app fails closed when configuration is missing or the API cannot return a valid user profile. The API implementation and tenant/application configuration are not included here, so the presence of the frontend code alone does not provide production authentication.
 
-- Browse and filter the course catalog, open a course, enroll, and complete lessons.
-- Upload a PDF, DOCX, PPTX, or ZIP assignment (up to 25 MB) to simulate submission.
-- Complete the Azure Fundamentals knowledge check and see evaluated results.
-- Preview sample certifications and download a generated sample certificate PDF.
-- Open the profile menu to edit demo profile details, update notification preferences, change the demo role, and sign out.
-- Preview Instructor and Administrator pages from **Demo role preview**. This only changes frontend navigation and is not authorization.
-- Run sample grading, certificate, reminder, and reporting jobs from the Admin dashboard.
+## Prototype boundary
 
-## Integration boundary
-
-Mock content is isolated in `src/data.js`. `src/services/learningApi.js` provides an API request boundary configured with `VITE_API_BASE_URL`; when Entra is enabled, API calls include an access token for the configured scope. Connect that endpoint to Azure Functions and back it with Azure SQL, Blob Storage, Storage Queue, and Application Insights as required. This repository does not include Azure infrastructure or backend authorization. Protect every API and storage operation server-side; frontend role checks are UX only. Without valid Entra app registration and Azure service configuration, those integrations are not active.
+The learning portal screens still include sample content and browser-local learning interactions. Assignment file contents are not uploaded to a service, and user management, instructor actions, grading, notifications, certificates, and reports are not backed by APIs. A successful Entra sign-in is not sufficient to access the portal: the configured API must authorize the identity and return its application profile. Replace sample workflows with server-backed operations before using this for real learners.
