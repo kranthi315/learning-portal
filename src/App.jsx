@@ -357,7 +357,6 @@ function pageTitle(page) {
 }
 
 function Login({ email, setEmail, error, isSigningIn, configurationError, passwordResetUrl, onSignIn }) {
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [emailError, setEmailError] = useState('');
   const emailInput = React.useRef(null);
   const resetDestination = (() => {
@@ -393,35 +392,22 @@ function Login({ email, setEmail, error, isSigningIn, configurationError, passwo
       </div>
       <div className="login-right">
         <form className="login-form" onSubmit={handleSubmit} noValidate>
-          <div className="form-kicker">{recoveryOpen ? 'ACCOUNT RECOVERY' : 'WELCOME TO MICROSOFT LEARNING HUB'}</div>
-          <h2>{recoveryOpen ? 'Reset your password' : 'Welcome back'}</h2>
-          <p className="login-subtitle">{recoveryOpen
-            ? 'Password recovery is managed by your organization. Continue to its Microsoft password reset service.'
-            : 'Sign in securely with your organization account.'}</p>
-          {!recoveryOpen && <>
-            <label className="field-label" htmlFor="login-email">Organizational email address</label>
-            <div className={`input-wrap ${emailError ? 'input-error' : ''}`}><Mail size={17} /><input ref={emailInput} id="login-email" type="email" autoComplete="username" value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(''); }} placeholder="Enter your organizational email" aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'login-email-error' : undefined} required /></div>
-            {emailError && <p className="field-error" id="login-email-error" role="alert">{emailError}</p>}
-            <p className="identity-note"><ShieldCheck size={15} /> Your organization verifies your account and credentials on Microsoft sign-in.</p>
-          </>}
+          <div className="form-kicker">WELCOME TO MICROSOFT LEARNING HUB</div>
+          <h2>Welcome back</h2>
+          <p className="login-subtitle">Sign in securely with your organization account.</p>
+          <label className="field-label" htmlFor="login-email">Organizational email address</label>
+          <div className={`input-wrap ${emailError ? 'input-error' : ''}`}><Mail size={17} /><input ref={emailInput} id="login-email" type="email" autoComplete="username" value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(''); }} placeholder="Enter your organizational email" aria-invalid={Boolean(emailError)} aria-describedby={emailError ? 'login-email-error' : undefined} required /></div>
+          {emailError && <p className="field-error" id="login-email-error" role="alert">{emailError}</p>}
+          <p className="identity-note"><ShieldCheck size={15} /> Your organization verifies your account and credentials on Microsoft sign-in.</p>
           {error && error !== configurationError && <div className="login-error" role="alert" aria-live="assertive">{error}</div>}
-          {!recoveryOpen ? (
-            <button className="button button-primary login-submit" type="submit" disabled={isSigningIn || Boolean(configurationError)}>
-              {isSigningIn ? <><span className="login-spinner" /> Connecting to Microsoft…</> : <>Sign in with organizational account <ArrowRight size={17} /></>}
-            </button>
-          ) : (
-            <div className="recovery-actions">
-              {resetDestination
-                ? <a className="button button-primary login-submit recovery-link" href={resetDestination}>Continue to Microsoft password reset <ArrowRight size={17} /></a>
-                : <div className="login-error" role="alert">Password reset is not configured. Contact your organization’s administrator.</div>}
-              <p className="recovery-note">Your organization must have self-service password reset enabled. The reset process takes place on the Microsoft identity provider.</p>
-            </div>
-          )}
-          {configurationError && <div className="login-error" role="alert">{configurationError}</div>}
-          <div className="divider"><span>{recoveryOpen ? 'or' : 'organization-managed credentials'}</span></div>
-          <button type="button" className="button org-button" onClick={() => { setEmailError(''); setRecoveryOpen((open) => !open); }}>
-            {recoveryOpen ? 'Back to sign in' : 'Forgot password?'}
+          <button className="button button-primary login-submit" type="submit" disabled={isSigningIn || Boolean(configurationError)}>
+            {isSigningIn ? <><span className="login-spinner" /> Connecting to Microsoft…</> : <>Sign in with organizational account <ArrowRight size={17} /></>}
           </button>
+          {resetDestination
+            ? <a className="button button-secondary recovery-provider-link" href={resetDestination} target="_blank" rel="noopener noreferrer">Forgot password? Continue to your organization’s reset service</a>
+            : <p className="recovery-note">Password recovery is managed by your organization. Contact your administrator; no recovery service is configured here.</p>}
+          {configurationError && <div className="login-error" role="alert">{configurationError}</div>}
+          <div className="divider"><span>organization-managed credentials</span></div>
           <div className="login-terms">Terms: pending configuration <span>·</span> Privacy statement: pending configuration</div>
         </form>
         <div className="login-copyright">© 2026 Learning Hub <span>·</span> Organizational access</div>

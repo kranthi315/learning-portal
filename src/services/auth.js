@@ -85,6 +85,5 @@ export async function getApiAccessToken() {
 }
 
 export function getPasswordResetUrl() {
-  return import.meta.env.VITE_ENTRA_PASSWORD_RESET_URL?.trim()
-    || 'https://passwordreset.microsoftonline.com/';
+  return import.meta.env.VITE_ENTRA_PASSWORD_RESET_URL?.trim() || '';
 }

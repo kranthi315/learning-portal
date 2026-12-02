@@ -44,7 +44,7 @@ VITE_ENTRA_API_SCOPE=api://<API-APPLICATION-ID>/access_as_user
 VITE_ENTRA_PASSWORD_RESET_URL=
 ```
 
-When the Functions API is linked to Static Web Apps and served at `/api`, use the Static Web App origin as `VITE_API_BASE_URL`. For a standalone Function App, use its HTTPS origin and set `API_ALLOWED_ORIGINS` to the exact SPA origin(s). The default password reset destination is Microsoft's workforce SSPR service; set `VITE_ENTRA_PASSWORD_RESET_URL` to the configured External ID recovery user flow when using External ID. Neither link claims a reset email was sent.
+When the Functions API is linked to Static Web Apps and served at `/api`, use the Static Web App origin as `VITE_API_BASE_URL`. For a standalone Function App, use its HTTPS origin and set `API_ALLOWED_ORIGINS` to the exact SPA origin(s). Password recovery has no generic/default destination. If the identity provider's recovery service has actually been configured, set `VITE_ENTRA_PASSWORD_RESET_URL` to its approved HTTPS URL (for example, the configured External ID recovery user flow). Until then, the app directs users to their administrator and does not claim to initiate or complete a reset.
 
 ### 2. Azure Functions and Azure SQL
 
