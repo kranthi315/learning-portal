@@ -3,3 +3,6 @@ dist/
 .env
 .env.*
 !.env.example
+api/local.settings.json
+api/node_modules/
+.func/

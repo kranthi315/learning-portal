@@ -1,0 +1,14 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "API_ALLOWED_TENANT_IDS": "",
+    "API_AUDIENCE": "",
+    "API_REQUIRED_SCOPE": "access_as_user",
+    "API_ALLOWED_CLIENT_IDS": "",
+    "API_ALLOWED_ORIGINS": "http://localhost:5173",
+    "SQL_SERVER": "",
+    "SQL_DATABASE": ""
+  }
+}

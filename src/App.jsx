@@ -10,7 +10,7 @@ import { assignments as initialAssignments, courses, lessons, notifications, qui
 import { getAuthConfigurationError, getPasswordResetUrl, initializeAuth, signInWithMicrosoft, signOutFromMicrosoft } from './services/auth.js';
 import { createCertificatePdf } from './services/certificatePdf.js';
 import { useDemoState } from './services/demoState.js';
-import { getCurrentUser, updateCurrentUserProfile } from './services/learningApi.js';
+import { getCurrentUser, getManagedUsers, updateCurrentUserProfile, updateManagedUser } from './services/learningApi.js';
 
 const learningLinks = [['Dashboard', LayoutDashboard], ['My learning', GraduationCap], ['Course catalog', BookOpen]];
 const activityLinks = [['Assignments', FileCheck2], ['Assessments', CircleHelp], ['Certifications', Award], ['Notifications', Bell]];
@@ -94,6 +94,10 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    if (getAuthConfigurationError()) {
+      setAuthReady(true);
+      return () => { active = false; };
+    }
     const restoreSession = async () => {
       try {
         const identity = await initializeAuth();
@@ -121,6 +125,12 @@ function App() {
   }, []);
   useEffect(() => {
     if (!signedIn) return undefined;
+    const handleSessionExpired = () => {
+      setAccount(null);
+      setRole(null);
+      setSignedIn(false);
+      setAuthError('Your sign-in session has expired. Sign in again to continue.');
+    };
     const handleShortcut = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -131,8 +141,12 @@ function App() {
         setSidebarOpen(false);
       }
     };
+    window.addEventListener('learninghub:session-expired', handleSessionExpired);
     window.addEventListener('keydown', handleShortcut);
-    return () => window.removeEventListener('keydown', handleShortcut);
+    return () => {
+      window.removeEventListener('learninghub:session-expired', handleSessionExpired);
+      window.removeEventListener('keydown', handleShortcut);
+    };
   }, [signedIn]);
 
   const allCourses = useMemo(() => courses.map((course) => ({ ...course, enrolled: enrolledCourseIds.includes(course.id) })), [enrolledCourseIds]);
@@ -185,7 +199,7 @@ function App() {
   const saveProfile = async (updatedProfile) => {
     try {
       const savedProfile = await updateCurrentUserProfile(updatedProfile);
-      setAccount((current) => ({ ...current, profile: { ...current.profile, ...savedProfile } }));
+      setAccount((current) => ({ ...current, profile: { ...current.profile, ...savedProfile.profile } }));
       alert('Profile updated.');
     } catch (error) {
       console.error('Unable to update the user profile.', error);
@@ -417,10 +431,15 @@ function Login({ email, setEmail, error, isSigningIn, configurationError, passwo
 }
 
 function authErrorMessage(error) {
+  if (error?.code === 'ACCOUNT_PENDING') return 'Your account is awaiting administrator approval. Contact your Learning Hub administrator.';
+  if (error?.code === 'ACCOUNT_DISABLED') return 'Your Learning Hub account is disabled. Contact your administrator.';
   if (error?.status === 401) return 'Your sign-in session has expired. Sign in again to continue.';
   if (error?.status === 403) return 'Your account is not authorized or has not been provisioned for Learning Hub. Contact your administrator.';
   if (error?.status === 404) return 'The Learning Hub account service was not found. Contact your administrator.';
   if (error?.message?.includes('not configured')) return error.message;
+  if (error?.status === 0 || error?.status >= 500) return 'The Learning Hub service is temporarily unavailable. Try again later or contact your administrator.';
+  if (error?.errorCode === 'user_cancelled') return 'Microsoft sign-in was canceled. You can try again when ready.';
+  if (error?.errorCode === 'interaction_in_progress') return 'A Microsoft sign-in request is already in progress. Complete it or reload the page to try again.';
   return 'Microsoft sign-in could not be completed. Check your organization account or contact your administrator.';
 }
 
@@ -833,9 +852,79 @@ function BackgroundJobs({ alert }) {
   return <section className="panel jobs-panel"><div className="panel-heading"><div><div className="eyebrow">AUTOMATION & OPERATIONS</div><h2>Background job queue</h2><p>Demo orchestration for grading, certificate generation, reminders, and reporting.</p></div><span className="job-health"><i /> All systems operational</span></div><div className="job-grid">{jobs.map((job) => { const Icon = job.icon; const isRunning = runningJob === job.title; return <article className="job-card" key={job.title}><div className="job-card-top"><div className="job-icon"><Icon size={17} /></div><span className={`job-status ${isRunning ? 'job-running' : ''}`}><i />{isRunning ? 'Running' : job.status}</span></div><h3>{job.title}</h3><p>{job.detail}</p><div className="job-card-bottom"><span>{job.frequency}</span><button disabled={isRunning} onClick={() => { setRunningJob(job.title); alert(`${job.title} started in demo mode.`); window.setTimeout(() => setRunningJob(''), 1600); }}>{isRunning ? 'Running…' : 'Run now'} <ArrowRight size={13} /></button></div></article>; })}</div></section>;
 }
 function UsersPage() {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [savingUserId, setSavingUserId] = useState('');
+  const [error, setError] = useState('');
+  const [edits, setEdits] = useState({});
+  const loadUsers = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const currentUsers = await getManagedUsers();
+      setUsers(currentUsers);
+      setEdits(Object.fromEntries(currentUsers.map((user) => [user.userId, {
+        role: user.role || '',
+        status: user.status,
+      }])));
+    } catch (loadError) {
+      console.error('Unable to load managed users.', loadError);
+      setError(authErrorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { loadUsers(); }, []);
+  const saveUser = async (user) => {
+    const change = edits[user.userId];
+    if (!change?.role) {
+      setError(`Choose an application role for ${user.displayName} before approving access.`);
+      return;
+    }
+    if (change.status === 'Pending') {
+      setError('Pending accounts must be approved or disabled; they cannot remain pending after saving.');
+      return;
+    }
+    setSavingUserId(user.userId);
+    setError('');
+    try {
+      const updated = await updateManagedUser(user.userId, change);
+      setUsers((current) => current.map((item) => item.userId === updated.userId ? updated : item));
+    } catch (saveError) {
+      console.error('Unable to update a managed user.', saveError);
+      setError(authErrorMessage(saveError));
+    } finally {
+      setSavingUserId('');
+    }
+  };
   return <>
-    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description="Manage learners, instructors, and administrator access." />
-    <section className="panel access-denied-panel"><div className="settings-panel-icon"><Users size={21} /></div><div className="eyebrow">ADMIN API REQUIRED</div><h2>User directory is not connected</h2><p>This page cannot list users or change roles until an administrator API is configured. Role assignments must be persisted and authorized by the server; this browser cannot grant access.</p></section>
+    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description="Review access requests and manage application roles." action={<Button variant="secondary" icon={Activity} onClick={loadUsers} disabled={loading}>Refresh users</Button>} />
+    {error && <div className="login-error" role="alert">{error}</div>}
+    <section className="panel users-panel">
+      <div className="panel-heading"><div><div className="eyebrow">DIRECTORY · SERVER MANAGED</div><h2>People <span className="count-badge">{users.length}</span></h2></div></div>
+      {loading ? <div className="auth-loading" role="status"><span className="login-spinner" /> Loading users…</div>
+        : error && users.length === 0 ? <div className="empty-state"><h3>User directory unavailable</h3><p>Verify administrator access and API configuration, then retry.</p></div>
+          : users.length === 0 ? <div className="empty-state"><h3>No user accounts found</h3><p>Users appear here after they sign in and request Learning Hub access.</p></div>
+            : <div className="table-wrap"><table className="data-table">
+              <thead><tr><th>USER</th><th>ROLE</th><th>STATUS</th><th>ACCESS</th></tr></thead>
+              <tbody>{users.map((user) => {
+                const change = edits[user.userId] || { role: user.role || '', status: user.status };
+                const initials = user.displayName.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+                return <tr key={user.userId}>
+                  <td><div className="user-cell"><div className="review-avatar">{initials}</div><span><b>{user.displayName}</b><small>{user.email}</small></span></div></td>
+                  <td><select className="role-select" value={change.role} onChange={(event) => setEdits((current) => ({ ...current, [user.userId]: { ...change, role: event.target.value } }))} aria-label={`Role for ${user.displayName}`}>
+                    <option value="">Choose role</option><option>Student</option><option>Instructor</option><option>Administrator</option>
+                  </select></td>
+                  <td><select className="select-simple" value={change.status} onChange={(event) => setEdits((current) => ({ ...current, [user.userId]: { ...change, status: event.target.value } }))} aria-label={`Status for ${user.displayName}`}>
+                    <option>Pending</option><option>Active</option><option>Disabled</option>
+                  </select></td>
+                  <td><Button variant="secondary" disabled={savingUserId === user.userId || change.status === 'Pending'} onClick={() => saveUser(user)}>
+                    {savingUserId === user.userId ? 'Saving…' : user.status === 'Pending' && change.status === 'Active' ? 'Approve' : 'Save access'}
+                  </Button></td>
+                </tr>;
+              })}</tbody>
+            </table></div>}
+    </section>
   </>;
 }
 function Reports({ date, setDate }) {
