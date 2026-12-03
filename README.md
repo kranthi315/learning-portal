@@ -1,6 +1,6 @@
 # Microsoft Learning Hub
 
-A React/Vite learning portal prototype with Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
+A React/Vite learning portal prototype with Microsoft Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. A separately enabled demo sign-in is available for temporary role previews. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
 
 ## Local development
 
@@ -10,7 +10,7 @@ npm run dev
 npm test
 ```
 
-The login uses Microsoft Entra hosted redirect authentication through MSAL. The application does not collect passwords, store passwords, offer a Remember Me checkbox, or authenticate through a demo path. Configure a real SPA registration and API before the sign-in button is enabled.
+Organizational sign-in uses Microsoft Entra hosted redirect authentication through MSAL. Demo sign-in is a separate API-backed option; it uses bcrypt hashes from Azure SQL and an HTTP-only, signed, one-hour session cookie. Demo credentials and role selection are never trusted or stored in React. The demo option is off unless the API administrator enables it, and production additionally requires `DEMO_AUTH_ALLOW_PRODUCTION=true`. These fixed demo accounts are for temporary previews only; do not grant them access to real learner data and disable them when the demonstration ends.
 
 For the API:
 
@@ -19,7 +19,16 @@ npm ci --prefix api
 npm --prefix api test
 ```
 
-Run the Functions host with Azure Functions Core Tools from the `api` directory after copying `local.settings.example.json` to the untracked `local.settings.json`. Local SQL access uses the Azure CLI/Developer CLI credentials available to `mssql`'s Azure default credential chain. Apply the schema in `api/sql/001-create-learning-hub-users.sql` to a development Azure SQL database first.
+Run the Functions host with Azure Functions Core Tools from the `api` directory after copying `local.settings.example.json` to the untracked `local.settings.json`. Set `SQL_SERVER` and `SQL_DATABASE`, then apply both `api/sql/001-create-learning-hub-users.sql` and `api/sql/002-create-demo-auth-users.sql` to a development Azure SQL database. Local SQL access uses the Azure CLI/Developer CLI credentials available to `mssql`'s Azure default credential chain.
+
+For local demo sign-in:
+
+1. Copy `.env.example` to `.env.local`; keep `VITE_API_BASE_URL=http://localhost:7071`. No `VITE_ENTRA_CLIENT_ID` or other Entra setting is required for demo sign-in.
+2. Copy `api/local.settings.example.json` to `api/local.settings.json`, configure SQL, set `DEMO_AUTH_ENABLED` to `true`, and generate a random signing secret with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`. Put the generated value in `DEMO_AUTH_TOKEN_SECRET`. Do not commit `local.settings.json`.
+3. Run the Functions API (`npm start --prefix api`) and Vite (`npm run dev`) in separate terminals.
+4. Select **Demo Login** and use one of the provisioned accounts: `admin@learninghub.demo` (Admin), `instructor@learninghub.demo` (Instructor), or `student@learninghub.demo` (Student). Use the matching password supplied for the demo accounts.
+
+Migration 002 inserts bcrypt password hashes, not plaintext passwords. Demo sessions expire after one hour. Demo users can be disabled or have their roles changed from the Admin user-management page; role and status changes are reloaded from SQL on every protected API request.
 
 ## Azure configuration
 
@@ -59,11 +68,14 @@ API_ALLOWED_ORIGINS=<exact Static Web App origins>
 SQL_SERVER=<server-name>.database.windows.net
 SQL_DATABASE=<database-name>
 AzureWebJobsStorage__accountName=<storage-account-name>
+DEMO_AUTH_ENABLED=false
+DEMO_AUTH_ALLOW_PRODUCTION=false
+DEMO_AUTH_TOKEN_SECRET=<random-secret-of-at-least-32-bytes>
 ```
 
 Turn on **Function App → Identity → System assigned**. In Azure SQL, configure a Microsoft Entra administrator, apply the schema, and create a contained database user for the Function App identity with only the required object-level permissions shown below. Configure network access/private endpoints for the Function App and SQL; do not enable broad public SQL access. No SQL password, client secret, or Storage key belongs in source control or frontend configuration.
 
-Apply `api/sql/001-create-learning-hub-users.sql`. The API validates Entra bearer tokens itself; its HTTP triggers use Functions `authLevel: anonymous` so that callers can reach the handler, but every protected handler rejects requests without a valid bearer token and authorized server-side role. Do not remove that validation or rely on the client-side role navigation.
+Apply `api/sql/001-create-learning-hub-users.sql` and `api/sql/002-create-demo-auth-users.sql`. The API validates Entra bearer tokens itself. Demo authentication is a separate, signed-cookie path and is disabled by default; enabling it in production requires both `DEMO_AUTH_ENABLED=true` and an explicit administrator-set `DEMO_AUTH_ALLOW_PRODUCTION=true`. Its signing secret must be a deployment secret and must never be exposed in a `VITE_*` setting. HTTP triggers use Functions `authLevel: anonymous` so that callers can reach the handlers, but every protected handler validates the Entra token or demo cookie and checks authorization server-side. Do not remove that validation or rely on client-side role navigation.
 
 From a SQL administrator connection, create the Function App identity in the database and grant the access required by the current API:
 
@@ -71,6 +83,8 @@ From a SQL administrator connection, create the Function App identity in the dat
 CREATE USER [<FUNCTION-APP-NAME>] FROM EXTERNAL PROVIDER;
 GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.LearningHubUsers TO [<FUNCTION-APP-NAME>];
 GRANT INSERT ON OBJECT::dbo.LearningHubUserAccessAudit TO [<FUNCTION-APP-NAME>];
+GRANT SELECT, UPDATE ON OBJECT::dbo.LearningHubDemoUsers TO [<FUNCTION-APP-NAME>];
+GRANT INSERT ON OBJECT::dbo.LearningHubDemoUserAccessAudit TO [<FUNCTION-APP-NAME>];
 ```
 
 The Function App also needs the storage roles required by the chosen Functions host storage configuration. Use managed-identity-based host storage settings and least-privilege storage roles; do not paste storage keys into this repository.
@@ -93,12 +107,16 @@ The implemented API surface is:
 
 | Method | Route | Access |
 |---|---|---|
-| `GET` | `/api/me` | Valid delegated token and active approved account |
-| `PATCH` | `/api/me/profile` | Active account; profile fields only |
-| `GET` | `/api/admin/users` | Active Administrator |
-| `PATCH` | `/api/admin/users/{userId}` | Active Administrator; sets an allowed role and Active/Disabled state |
+| `GET` | `/api/demo-auth/config` | Public; reports whether demo sign-in is enabled |
+| `POST` | `/api/demo-auth/login` | Demo account credentials verified by the API; sets an HTTP-only session cookie |
+| `GET` | `/api/demo-auth/session` | Valid, unexpired demo cookie and active SQL account |
+| `POST` | `/api/demo-auth/logout` | Clears the demo session cookie |
+| `GET` | `/api/me` | Valid Entra bearer token or demo cookie; active account |
+| `PATCH` | `/api/me/profile` | Active Entra account; demo profile edits are not persisted |
+| `GET` | `/api/admin/users` | Active Administrator from Entra or demo account; returns that identity directory |
+| `PATCH` | `/api/admin/users/{userId}` | Active Administrator; role/status changes are server-validated and audited |
 
-Profile and role updates are parameterized Azure SQL operations. The browser does not set the caller's role. Remaining LMS operations are not yet implemented as APIs and still use prototype/sample data.
+Profile and role updates are parameterized Azure SQL operations. Demo account passwords are bcrypt hashes in `LearningHubDemoUsers`; demo administrator updates are recorded in `LearningHubDemoUserAccessAudit`. The browser does not set the caller's role. Remaining LMS operations are not yet implemented as APIs and still use prototype/sample data.
 
 ### 4. Static Web Apps and deployment
 
@@ -109,6 +127,8 @@ The repository currently also contains a legacy Azure App Service deployment wor
 ## Authentication boundaries
 
 - MSAL token cache uses `sessionStorage`; no tokens are written to `localStorage`.
+- Demo sessions use a server-signed, `HttpOnly`, `SameSite` cookie with a one-hour expiry; the signing secret is server-only. Demo access is disabled in production unless an administrator explicitly enables it.
+- The demo role selector is only a requested-role check. The API resolves the actual role from SQL and reloads it for each protected request; disabled demo users are rejected.
 - The server verifies JWT signature via the Entra tenant JWKS, issuer, audience, tenant allowlist, expiry/not-before, v2 token version, required delegated scope, and optional allowed SPA client IDs.
 - `GET /api/me` provisions only a pending directory row for a first-time identity. User approval is an administrator decision. Disabled/unapproved users receive 403 and never get an application role.
 - Azure SQL uses the Function App managed identity through the driver's Azure default credential flow.

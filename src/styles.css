@@ -678,10 +678,19 @@ a { color: inherit; }
 .form-kicker { color: #3476cf; font-size: 8px; font-weight: 700; letter-spacing: 1.2px; }
 .login-form h2 { margin: 8px 0 6px; color: #1f2c3f; font-family: Manrope, sans-serif; font-size: 22px; letter-spacing: -.6px; }
 .login-subtitle { margin: 0 0 25px; color: #8490a0; font-size: 10px; }
+.login-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 15px 0 16px; padding: 3px; border: 1px solid #e8edf3; border-radius: 7px; background: #f7f9fc; }
+.login-mode-switch button { min-height: 31px; border: 0; border-radius: 5px; color: #758397; background: transparent; font-size: 9px; font-weight: 600; cursor: pointer; }
+.login-mode-switch button.selected { color: #1d5eaa; background: #fff; box-shadow: 0 1px 4px #2136501a; }
+.login-mode-switch button:disabled { color: #aab3bf; cursor: not-allowed; }
+.demo-disabled-note { margin: -8px 0 12px; color: #8a96a5; font-size: 8px; line-height: 1.5; }
+.demo-role-select { width: 100%; height: 39px; padding: 0 10px; border: 1px solid #e1e6ec; border-radius: 6px; color: #35445a; background: white; font-size: 10px; }
 .field-label { display: block; margin: 15px 0 6px; color: #4d5a6d; font-size: 9px; font-weight: 700; }
 .input-wrap { height: 39px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #e1e6ec; border-radius: 6px; background: white; }
 .input-wrap input { width: 100%; height: 100%; border: 0; outline: 0; color: #35445a; background: transparent; font-size: 10px; }
 .input-wrap input::placeholder { color: #acb4bf; }
+.demo-password-wrap input { min-width: 0; }
+.password-visibility { width: 28px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; color: #78879a; background: transparent; cursor: pointer; }
+.password-visibility:focus-visible, .login-mode-switch button:focus-visible { outline: 2px solid #1769e0; outline-offset: 2px; }
 .login-submit { width: 100%; height: 39px; justify-content: center; }
 .login-submit svg { margin-left: auto; }
 .login-submit { position: relative; }
@@ -984,6 +993,7 @@ a { color: inherit; }
 .field-error, .login-error { overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   .login-form h2 { font-size: 20px; }
+  .login-mode-switch { margin-top: 12px; }
   .login-submit { min-height: 42px; white-space: normal; }
   .login-terms { line-height: 1.8; }
 }

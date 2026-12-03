@@ -13,15 +13,16 @@ function corsHeaders(request) {
   if (origin && allowedOrigins.includes(origin)) {
     headers['Access-Control-Allow-Origin'] = origin;
     headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
-    headers['Access-Control-Allow-Methods'] = 'GET, PATCH, OPTIONS';
+    headers['Access-Control-Allow-Methods'] = 'GET, PATCH, POST, OPTIONS';
+    headers['Access-Control-Allow-Credentials'] = 'true';
   }
   return headers;
 }
 
-export function jsonResponse(request, status, body) {
+export function jsonResponse(request, status, body, extraHeaders = {}) {
   return {
     status,
-    headers: corsHeaders(request),
+    headers: { ...corsHeaders(request), ...extraHeaders },
     jsonBody: body,
   };
 }
@@ -31,6 +32,16 @@ export function optionsResponse(request) {
     status: 204,
     headers: corsHeaders(request),
   };
+}
+
+export function requireAllowedOrigin(request, origins = allowedOrigins) {
+  const origin = request.headers.get('origin');
+  if (!origin || !origins.includes(origin)) {
+    const error = new Error('This browser origin is not allowed to perform the requested operation.');
+    error.status = 403;
+    error.code = 'ORIGIN_NOT_ALLOWED';
+    throw error;
+  }
 }
 
 export async function readJsonBody(request) {

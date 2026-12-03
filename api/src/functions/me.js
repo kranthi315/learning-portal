@@ -1,11 +1,8 @@
 import { app } from '@azure/functions';
-import { validateAccessToken, requireBearerToken } from '../auth.js';
+import { authenticateRequest } from '../authorize.js';
 import { errorResponse, jsonResponse, optionsResponse, readJsonBody } from '../http.js';
 import { requireActiveUser, serializeUser, updateUserProfile } from '../identity.js';
-
-async function authenticate(request) {
-  return validateAccessToken(requireBearerToken(request));
-}
+import { serializeDemoUser } from '../demoAuth.js';
 
 app.http('meOptions', {
   methods: ['OPTIONS'],
@@ -20,7 +17,10 @@ app.http('getMe', {
   route: 'me',
   handler: async (request, context) => {
     try {
-      const principal = await authenticate(request);
+      const principal = await authenticateRequest(request);
+      if (principal.authType === 'demo') {
+        return jsonResponse(request, 200, serializeDemoUser(principal));
+      }
       const user = await requireActiveUser(principal);
       return jsonResponse(request, 200, serializeUser(user));
     } catch (error) {
@@ -42,7 +42,13 @@ app.http('patchMeProfile', {
   route: 'me/profile',
   handler: async (request, context) => {
     try {
-      const principal = await authenticate(request);
+      const principal = await authenticateRequest(request);
+      if (principal.authType === 'demo') {
+        const error = new Error('Demo profile changes are not persisted.');
+        error.status = 403;
+        error.code = 'DEMO_PROFILE_UNAVAILABLE';
+        throw error;
+      }
       const body = await readJsonBody(request);
       const user = await updateUserProfile(principal, body);
       return jsonResponse(request, 200, user);

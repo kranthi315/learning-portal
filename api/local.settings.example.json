@@ -7,8 +7,11 @@
     "API_AUDIENCE": "",
     "API_REQUIRED_SCOPE": "access_as_user",
     "API_ALLOWED_CLIENT_IDS": "",
-    "API_ALLOWED_ORIGINS": "http://localhost:5173",
+    "API_ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
     "SQL_SERVER": "",
-    "SQL_DATABASE": ""
+    "SQL_DATABASE": "",
+    "DEMO_AUTH_ENABLED": "true",
+    "DEMO_AUTH_ALLOW_PRODUCTION": "false",
+    "DEMO_AUTH_TOKEN_SECRET": ""
   }
 }

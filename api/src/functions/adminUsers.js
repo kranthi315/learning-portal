@@ -1,18 +1,11 @@
 import { app } from '@azure/functions';
-import { validateAccessToken, requireBearerToken } from '../auth.js';
+import { requireRole } from '../authorize.js';
 import { errorResponse, jsonResponse, optionsResponse, readJsonBody } from '../http.js';
-import { requireActiveUser, listUsers, updateManagedUser } from '../identity.js';
+import { listDemoUsers, updateDemoManagedUser } from '../demoAuth.js';
+import { listUsers, updateManagedUser } from '../identity.js';
 
 async function requireAdministrator(request) {
-  const principal = await validateAccessToken(requireBearerToken(request));
-  const user = await requireActiveUser(principal);
-  if (user.Role !== 'Administrator') {
-    const error = new Error('Administrator access is required.');
-    error.status = 403;
-    error.code = 'ADMIN_REQUIRED';
-    throw error;
-  }
-  return principal;
+  return requireRole(request, ['Administrator']);
 }
 
 app.http('getAdminUsersOptions', {
@@ -29,7 +22,10 @@ app.http('getAdminUsers', {
   handler: async (request, context) => {
     try {
       const principal = await requireAdministrator(request);
-      return jsonResponse(request, 200, await listUsers(principal.tenantId));
+      const users = principal.authType === 'demo'
+        ? await listDemoUsers()
+        : await listUsers(principal.tenantId);
+      return jsonResponse(request, 200, users);
     } catch (error) {
       return errorResponse(request, error, context);
     }
@@ -51,7 +47,9 @@ app.http('patchAdminUser', {
     try {
       const principal = await requireAdministrator(request);
       const changes = await readJsonBody(request);
-      const updatedUser = await updateManagedUser(principal, request.params.userId, changes);
+      const updatedUser = principal.authType === 'demo'
+        ? await updateDemoManagedUser(principal, request.params.userId, changes)
+        : await updateManagedUser(principal, request.params.userId, changes);
       return jsonResponse(request, 200, updatedUser);
     } catch (error) {
       return errorResponse(request, error, context);
