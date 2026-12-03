@@ -47,23 +47,16 @@ async function findDemoUser(email) {
 
 async function insertDemoStudent({ email, displayName, passwordHash }) {
   const pool = await getPool();
-  try {
-    const result = await pool.request()
-      .input('email', sql.NVarChar(320), email)
-      .input('displayName', sql.NVarChar(200), displayName)
-      .input('passwordHash', sql.VarChar(100), passwordHash)
-      .query(`
-        INSERT INTO dbo.LearningHubDemoUsers (Email, DisplayName, PasswordHash, Role)
-        OUTPUT inserted.DemoUserId, inserted.Email, inserted.DisplayName, inserted.Role, inserted.Status
-        VALUES (@email, @displayName, @passwordHash, 'Student')
-      `);
-    return result.recordset[0];
-  } catch (error) {
-    if (error.number === 2601 || error.number === 2627) {
-      throw errorWithStatus('A demo account with this email already exists. Sign in instead.', 409, 'DEMO_ACCOUNT_EXISTS');
-    }
-    throw error;
-  }
+  const result = await pool.request()
+    .input('email', sql.NVarChar(320), email)
+    .input('displayName', sql.NVarChar(200), displayName)
+    .input('passwordHash', sql.VarChar(100), passwordHash)
+    .query(`
+      INSERT INTO dbo.LearningHubDemoUsers (Email, DisplayName, PasswordHash, Role)
+      OUTPUT inserted.DemoUserId, inserted.Email, inserted.DisplayName, inserted.Role, inserted.Status
+      VALUES (@email, @displayName, @passwordHash, 'Student')
+    `);
+  return result.recordset[0];
 }
 
 export async function registerDemoStudent(email, password, displayName, createUser = insertDemoStudent) {
@@ -80,12 +73,19 @@ export async function registerDemoStudent(email, password, displayName, createUs
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
-  const user = await createUser({
-    email: normalizedEmail,
-    displayName: normalizedDisplayName,
-    passwordHash,
-  });
-  return serializeDemoUser(user);
+  try {
+    const user = await createUser({
+      email: normalizedEmail,
+      displayName: normalizedDisplayName,
+      passwordHash,
+    });
+    return serializeDemoUser(user);
+  } catch (error) {
+    if (error.number === 2601 || error.number === 2627) {
+      throw errorWithStatus('A demo account with this email already exists. Sign in instead.', 409, 'DEMO_ACCOUNT_EXISTS');
+    }
+    throw error;
+  }
 }
 
 export async function verifyDemoCredentials(email, password, selectedRole, lookupUser = findDemoUser) {
