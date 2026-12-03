@@ -70,6 +70,8 @@ jobs:
           STORAGE_ACCOUNT: rglearningportal9037
           DEPLOYMENT_CONTAINER: app-package-learninghubportal
           USER_ASSIGNED_IDENTITY: learninghubportal-uami
+          INSTANCE_MEMORY_MB: '2048'
+          MAXIMUM_INSTANCE_COUNT: '40'
           SPA_ORIGIN: https://my-webapp-dcb92885-avbxg6beb2apb4dv.westeurope-01.azurewebsites.net
           ENTRA_TENANT_ID: 16b3c013-d300-468d-ac64-7eda0820b6d3
           ENTRA_APPLICATION_ID: 81997f59-939b-464d-a1fd-686dc4e5766c
@@ -105,7 +107,7 @@ jobs:
           az rest \
             --method patch \
             --url "https://management.azure.com/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.Web/sites/$FUNCTION_APP_NAME?api-version=2024-11-01" \
-            --body "{\"properties\":{\"functionAppConfig\":{\"deployment\":{\"storage\":{\"type\":\"blobContainer\",\"value\":\"https://$STORAGE_ACCOUNT.blob.core.windows.net/$DEPLOYMENT_CONTAINER\",\"authentication\":{\"type\":\"UserAssignedIdentity\",\"userAssignedIdentityResourceId\":\"$identity_resource_id\"}}},\"runtime\":{\"name\":\"node\",\"version\":\"22\"}}}}" \
+            --body "{\"properties\":{\"functionAppConfig\":{\"deployment\":{\"storage\":{\"type\":\"blobContainer\",\"value\":\"https://$STORAGE_ACCOUNT.blob.core.windows.net/$DEPLOYMENT_CONTAINER\",\"authentication\":{\"type\":\"UserAssignedIdentity\",\"userAssignedIdentityResourceId\":\"$identity_resource_id\"}}},\"runtime\":{\"name\":\"node\",\"version\":\"22\"},\"scaleAndConcurrency\":{\"maximumInstanceCount\":$MAXIMUM_INSTANCE_COUNT,\"instanceMemoryMB\":$INSTANCE_MEMORY_MB}}}}" \
             --output none
 
           az functionapp config appsettings set \
