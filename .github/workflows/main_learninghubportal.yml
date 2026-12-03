@@ -96,10 +96,10 @@ jobs:
           subscription_id="$(az account show --query id --output tsv)"
           identity_resource_id="/subscriptions/$subscription_id/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.ManagedIdentity/userAssignedIdentities/$USER_ASSIGNED_IDENTITY"
 
-          identity_client_id="$(az identity show \
-            --name "$USER_ASSIGNED_IDENTITY" \
+          identity_client_id="$(az functionapp show \
+            --name "$FUNCTION_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
-            --query clientId \
+            --query "identity.userAssignedIdentities.*.clientId | [0]" \
             --output tsv)"
 
           az rest \
