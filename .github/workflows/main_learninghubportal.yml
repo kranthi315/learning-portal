@@ -39,7 +39,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: function-app
-          path: api/
+          path: |
+            api/host.json
+            api/package.json
+            api/package-lock.json
+            api/src/
 
   deploy:
     runs-on: ubuntu-latest
