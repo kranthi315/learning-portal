@@ -67,27 +67,30 @@ API_ALLOWED_CLIENT_IDS=<SPA-APPLICATION-CLIENT-ID>
 API_ALLOWED_ORIGINS=<exact Static Web App origins>
 SQL_SERVER=<server-name>.database.windows.net
 SQL_DATABASE=<database-name>
+AZURE_CLIENT_ID=<USER-ASSIGNED-MANAGED-IDENTITY-CLIENT-ID>
 AzureWebJobsStorage__accountName=<storage-account-name>
+AzureWebJobsStorage__credential=managedidentity
+AzureWebJobsStorage__clientId=<USER-ASSIGNED-MANAGED-IDENTITY-CLIENT-ID>
 DEMO_AUTH_ENABLED=false
 DEMO_AUTH_ALLOW_PRODUCTION=false
 DEMO_AUTH_TOKEN_SECRET=<random-secret-of-at-least-32-bytes>
 ```
 
-Turn on **Function App → Identity → System assigned**. In Azure SQL, configure a Microsoft Entra administrator, apply the schema, and create a contained database user for the Function App identity with only the required object-level permissions shown below. Configure network access/private endpoints for the Function App and SQL; do not enable broad public SQL access. No SQL password, client secret, or Storage key belongs in source control or frontend configuration.
+Attach the user-assigned managed identity to the Function App and set `AZURE_CLIENT_ID` and `AzureWebJobsStorage__clientId` to that identity's client ID. In Azure SQL, configure a Microsoft Entra administrator, apply the schema, and create a contained database user for the managed identity with only the required object-level permissions shown below. Configure network access/private endpoints for the Function App and SQL; do not enable broad public SQL access. No SQL password, client secret, or Storage key belongs in source control or frontend configuration.
 
 Apply `api/sql/001-create-learning-hub-users.sql` and `api/sql/002-create-demo-auth-users.sql`. The API validates Entra bearer tokens itself. Demo authentication is a separate, signed-cookie path and is disabled by default; enabling it in production requires both `DEMO_AUTH_ENABLED=true` and an explicit administrator-set `DEMO_AUTH_ALLOW_PRODUCTION=true`. Its signing secret must be a deployment secret and must never be exposed in a `VITE_*` setting. HTTP triggers use Functions `authLevel: anonymous` so that callers can reach the handlers, but every protected handler validates the Entra token or demo cookie and checks authorization server-side. Do not remove that validation or rely on client-side role navigation.
 
 From a SQL administrator connection, create the Function App identity in the database and grant the access required by the current API:
 
 ```sql
-CREATE USER [<FUNCTION-APP-NAME>] FROM EXTERNAL PROVIDER;
-GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.LearningHubUsers TO [<FUNCTION-APP-NAME>];
-GRANT INSERT ON OBJECT::dbo.LearningHubUserAccessAudit TO [<FUNCTION-APP-NAME>];
-GRANT SELECT, UPDATE ON OBJECT::dbo.LearningHubDemoUsers TO [<FUNCTION-APP-NAME>];
-GRANT INSERT ON OBJECT::dbo.LearningHubDemoUserAccessAudit TO [<FUNCTION-APP-NAME>];
+CREATE USER [<USER-ASSIGNED-MANAGED-IDENTITY-NAME>] FROM EXTERNAL PROVIDER;
+GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.LearningHubUsers TO [<USER-ASSIGNED-MANAGED-IDENTITY-NAME>];
+GRANT INSERT ON OBJECT::dbo.LearningHubUserAccessAudit TO [<USER-ASSIGNED-MANAGED-IDENTITY-NAME>];
+GRANT SELECT, UPDATE ON OBJECT::dbo.LearningHubDemoUsers TO [<USER-ASSIGNED-MANAGED-IDENTITY-NAME>];
+GRANT INSERT ON OBJECT::dbo.LearningHubDemoUserAccessAudit TO [<USER-ASSIGNED-MANAGED-IDENTITY-NAME>];
 ```
 
-The Function App also needs the storage roles required by the chosen Functions host storage configuration. Use managed-identity-based host storage settings and least-privilege storage roles; do not paste storage keys into this repository.
+Grant the user-assigned identity `Storage Blob Data Contributor` on the deployment storage account, and the required least-privilege roles for host storage. Use managed-identity-based host storage settings; do not paste storage keys into this repository.
 
 ### 3. User approval and roles
 

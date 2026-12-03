@@ -121,6 +121,7 @@ jobs:
               AzureWebJobsStorage__accountName="$STORAGE_ACCOUNT" \
               AzureWebJobsStorage__credential=managedidentity \
               AzureWebJobsStorage__clientId="$identity_client_id" \
+              AZURE_CLIENT_ID="$identity_client_id" \
               API_ALLOWED_TENANT_IDS="$ENTRA_TENANT_ID" \
               API_AUDIENCE="$ENTRA_APPLICATION_ID" \
               API_REQUIRED_SCOPE=access_as_user \
