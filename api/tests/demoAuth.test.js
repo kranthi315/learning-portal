@@ -77,7 +77,13 @@ test('signed demo sessions reject tampering and expiration', () => {
   const env = { DEMO_AUTH_TOKEN_SECRET: signingSecret };
   assert.equal(verifyDemoSessionToken(token, { env, now }).role, 'Student');
   assert.throws(() => verifyDemoSessionToken(token, { env, now: now + 60 * 60 * 1000 }), { status: 401 });
-  assert.throws(() => verifyDemoSessionToken(`${token.slice(0, -1)}x`, { env, now }), /signature is invalid/);
+  const [header, claims, encodedSignature] = token.split('.');
+  const tamperedSignature = Buffer.from(encodedSignature, 'base64url');
+  tamperedSignature[0] ^= 1;
+  assert.throws(
+    () => verifyDemoSessionToken(`${header}.${claims}.${tamperedSignature.toString('base64url')}`, { env, now }),
+    /signature is invalid/,
+  );
 });
 
 test('demo cookie extraction and server role checks do not trust a requested role', () => {
