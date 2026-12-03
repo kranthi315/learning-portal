@@ -91,12 +91,17 @@ jobs:
             unset demo_secret
           fi
 
+          az functionapp update \
+            --name "$FUNCTION_APP_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --set functionAppConfig.runtime.name=node \
+                  functionAppConfig.runtime.version=22 \
+            --output none
+
           az functionapp config appsettings set \
             --name "$FUNCTION_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
             --settings \
-              FUNCTIONS_EXTENSION_VERSION='~4' \
-              FUNCTIONS_WORKER_RUNTIME=node \
               AzureWebJobsStorage__accountName="$STORAGE_ACCOUNT" \
               AzureWebJobsStorage__credential=managedidentity \
               API_ALLOWED_TENANT_IDS="$ENTRA_TENANT_ID" \
