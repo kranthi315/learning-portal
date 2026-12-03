@@ -124,6 +124,8 @@ Profile and role updates are parameterized Azure SQL operations. Demo account pa
 
 The repository currently also contains a legacy Azure App Service deployment workflow. It is not a Static Web Apps/Functions deployment pipeline. Migrating that workflow requires the destination Static Web App and its GitHub deployment secret; neither is configured in this workspace. Do not treat a successful React build or Git push as an Azure authentication deployment.
 
+The existing App Service workflow has the portal's public Entra client ID, tenant-specific authority, API scope, and exact redirect URI configured as Vite build environment values. Its API base URL is read from the GitHub Actions repository variable `VITE_API_BASE_URL`. Set this to the deployed Functions API origin (or the portal origin only when the API is actually hosted at `/api` on the same origin). A missing or incorrect API URL keeps application sign-in disabled after the Entra redirect because the portal must retrieve the server-authorized role. Register the exact redirect URI shown in `.github/workflows/main_my-webapp-dcb92885.yml` as a **Single-page application** redirect URI in Entra.
+
 ## Authentication boundaries
 
 - MSAL token cache uses `sessionStorage`; no tokens are written to `localStorage`.
