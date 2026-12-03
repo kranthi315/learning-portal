@@ -30,6 +30,7 @@ jobs:
           VITE_ENTRA_REDIRECT_URI: https://my-webapp-dcb92885-avbxg6beb2apb4dv.westeurope-01.azurewebsites.net/
           VITE_ENTRA_API_SCOPE: api://81997f59-939b-464d-a1fd-686dc4e5766c/access_as_user
           VITE_API_BASE_URL: https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net
+          VITE_ENABLE_DEMO_LOGIN: 'true'
         run: |
           npm install
           npm ci --prefix api

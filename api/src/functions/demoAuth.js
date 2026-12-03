@@ -8,6 +8,7 @@ import {
   getActiveDemoUserPrincipal,
   getDemoSessionToken,
   isDemoAuthEnabled,
+  registerDemoStudent,
   sessionCookie,
   verifyDemoCredentials,
   verifyDemoSessionToken,
@@ -68,6 +69,42 @@ app.http('demoLogin', {
       const user = await verifyDemoCredentials(body.email, body.password, body.role);
       const token = createDemoSessionToken(user, process.env.DEMO_AUTH_TOKEN_SECRET);
       return jsonResponse(request, 200, { user }, {
+        'Set-Cookie': sessionCookie(request, token),
+      });
+    } catch (error) {
+      return errorResponse(request, error, context);
+    }
+  },
+});
+
+app.http('demoRegistrationOptions', {
+  methods: ['OPTIONS'],
+  authLevel: 'anonymous',
+  route: 'demo-auth/register',
+  handler: async (request) => optionsResponse(request),
+});
+
+app.http('demoRegistration', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  route: 'demo-auth/register',
+  handler: async (request, context) => {
+    try {
+      requireAllowedOrigin(request);
+      requireDemoAuth();
+      const body = await readJsonBody(request);
+      if (!body || typeof body.email !== 'string'
+        || typeof body.password !== 'string'
+        || typeof body.displayName !== 'string') {
+        const error = new Error('Enter your name, personal email, and password.');
+        error.status = 400;
+        error.code = 'INVALID_DEMO_REGISTRATION';
+        throw error;
+      }
+
+      const user = await registerDemoStudent(body.email, body.password, body.displayName);
+      const token = createDemoSessionToken(user, process.env.DEMO_AUTH_TOKEN_SECRET);
+      return jsonResponse(request, 201, { user }, {
         'Set-Cookie': sessionCookie(request, token),
       });
     } catch (error) {

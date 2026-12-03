@@ -12,9 +12,11 @@ import { createCertificatePdf } from './services/certificatePdf.js';
 import { useDemoState } from './services/demoState.js';
 import {
   getCurrentUser, getDemoAuthConfiguration, getManagedUsers, restoreDemoSession,
-  setDemoSessionActive, signInWithDemo, signOutFromDemo, updateCurrentUserProfile, updateManagedUser,
+  registerDemoAccount, setDemoSessionActive, signInWithDemo, signOutFromDemo,
+  updateCurrentUserProfile, updateManagedUser,
 } from './services/learningApi.js';
 
+const demoLoginEnabledByBuild = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
 const learningLinks = [['Dashboard', LayoutDashboard], ['My learning', GraduationCap], ['Course catalog', BookOpen]];
 const activityLinks = [['Assignments', FileCheck2], ['Assessments', CircleHelp], ['Certifications', Award], ['Notifications', Bell]];
 const roleLinks = {
@@ -48,7 +50,7 @@ function App() {
   });
   const [signedIn, setSignedIn] = useState(false);
   const [isDemoSession, setIsDemoSession] = useState(false);
-  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(demoLoginEnabledByBuild);
   const [page, setPage] = useState('dashboard');
   const [role, setRole] = useState(null);
   const [preferenceStore, setPreferenceStore] = useDemoState('preferences', {});
@@ -239,6 +241,23 @@ function App() {
       setIsSigningIn(false);
     }
   };
+  const handleDemoRegistration = async (displayName, email, password) => {
+    setAuthError('');
+    setIsSigningIn(true);
+    try {
+      const demoUser = await registerDemoAccount(displayName, email, password);
+      setAccount(demoUser);
+      setRole(demoUser.role);
+      setPage('dashboard');
+      setSignedIn(true);
+      setIsDemoSession(true);
+    } catch (error) {
+      console.error('Demo account registration failed.', error);
+      setAuthError(authErrorMessage(error));
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
   const handleSignOut = async () => {
     setLogoutConfirm(false);
     if (isDemoSession) {
@@ -332,6 +351,7 @@ function App() {
     passwordResetUrl={getPasswordResetUrl()}
     onSignIn={handleMicrosoftSignIn}
     onDemoSignIn={handleDemoSignIn}
+    onDemoRegister={handleDemoRegistration}
   />;
 
   return (
@@ -427,10 +447,13 @@ function pageTitle(page) {
 
 function Login({
   email, setEmail, error, isSigningIn, configurationError, demoAuthEnabled,
-  passwordResetUrl, onSignIn, onDemoSignIn,
+  passwordResetUrl, onSignIn, onDemoSignIn, onDemoRegister,
 }) {
-  const [mode, setMode] = useState('organization');
+  const [mode, setMode] = useState(demoLoginEnabledByBuild ? 'demo' : 'organization');
+  const [demoAction, setDemoAction] = useState('login');
   const [emailError, setEmailError] = useState('');
+  const [demoName, setDemoName] = useState('');
+  const [demoNameError, setDemoNameError] = useState('');
   const [demoEmail, setDemoEmail] = useState('');
   const [demoPassword, setDemoPassword] = useState('');
   const [demoRole, setDemoRole] = useState('Student');
@@ -438,6 +461,7 @@ function Login({
   const [demoPasswordError, setDemoPasswordError] = useState('');
   const [showDemoPassword, setShowDemoPassword] = useState(false);
   const emailInput = React.useRef(null);
+  const demoNameInput = React.useRef(null);
   const demoEmailInput = React.useRef(null);
   const resetDestination = (() => {
     try {
@@ -461,21 +485,38 @@ function Login({
       return;
     }
 
+    const nameInput = demoNameInput.current;
+    const nameIsValid = demoAction !== 'register' || Boolean(nameInput?.value.trim());
     const input = demoEmailInput.current;
     const validEmail = input?.checkValidity();
     const hasPassword = demoPassword.length > 0;
+    setDemoNameError(nameIsValid ? '' : 'Enter your name.');
     setDemoEmailError(!validEmail
-      ? (input?.value ? 'Enter a valid demo email address.' : 'Enter your demo email address.')
+      ? (input?.value ? 'Enter a valid email address.' : 'Enter your email address.')
       : '');
-    setDemoPasswordError(hasPassword ? '' : 'Enter your demo password.');
+    setDemoPasswordError(!hasPassword
+      ? (demoAction === 'register' ? 'Create a password.' : 'Enter your demo password.')
+      : demoAction === 'register' && demoPassword.length < 12
+        ? 'Use at least 12 characters for your password.'
+        : demoAction === 'register' && demoPassword.length > 72
+          ? 'Use no more than 72 characters for your password.'
+          : demoPassword.length > 128 ? 'Use no more than 128 characters.' : '');
+    if (!nameIsValid && demoAction === 'register') {
+      nameInput?.focus();
+      return;
+    }
     if (!validEmail) {
       input?.focus();
       return;
     }
-    if (!hasPassword) return;
+    if (!hasPassword || (demoAction === 'register' && (demoPassword.length < 12 || demoPassword.length > 72))) return;
     const password = demoPassword;
     setDemoPassword('');
-    onDemoSignIn(demoEmail.trim(), password, demoRole);
+    if (demoAction === 'register') {
+      onDemoRegister(demoName.trim(), demoEmail.trim(), password);
+    } else {
+      onDemoSignIn(demoEmail.trim(), password, demoRole);
+    }
   };
   return (
     <div className="login-screen">
@@ -487,7 +528,7 @@ function Login({
           <p>Build skills for tomorrow with learning experiences designed around you.</p>
           <div className="login-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="illustration-card"><div className="ill-icon"><Cloud size={28} /></div><div><b>Azure Fundamentals</b><small>Learning path · 68% complete</small></div><div className="ill-progress"><span /></div></div><div className="float-chip chip-a"><Award size={17} /> New certification</div><div className="float-chip chip-b"><Zap size={16} /> 3 day streak</div></div>
         </div>
-        <div className="login-left-footer">Secure organizational sign-in · Microsoft Entra ID</div>
+        <div className="login-left-footer">Organization sign-in with Microsoft Entra ID or personal-email demo access</div>
       </div>
       <div className="login-right">
         <form className="login-form" onSubmit={handleSubmit} noValidate>
@@ -495,7 +536,7 @@ function Login({
           <h2>Welcome back</h2>
           <div className="login-mode-switch" role="tablist" aria-label="Sign-in method">
             <button type="button" role="tab" aria-selected={mode === 'organization'} className={mode === 'organization' ? 'selected' : ''} onClick={() => { setMode('organization'); setEmailError(''); }}>Organization</button>
-            <button type="button" role="tab" aria-selected={mode === 'demo'} className={`${mode === 'demo' ? 'selected' : ''} ${!demoAuthEnabled ? 'unavailable' : ''}`} onClick={() => { if (demoAuthEnabled) { setMode('demo'); setDemoEmailError(''); setDemoPasswordError(''); } }} disabled={!demoAuthEnabled}>Demo Login</button>
+            <button type="button" role="tab" aria-selected={mode === 'demo'} className={`${mode === 'demo' ? 'selected' : ''} ${!demoAuthEnabled ? 'unavailable' : ''}`} onClick={() => { if (demoAuthEnabled) { setMode('demo'); setDemoAction('login'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); } }} disabled={!demoAuthEnabled}>Demo Login</button>
           </div>
           {!demoAuthEnabled && <p className="demo-disabled-note">Demo sign-in is disabled or not configured by your administrator.</p>}
           {mode === 'organization' ? <>
@@ -505,31 +546,41 @@ function Login({
             {emailError && <p className="field-error" id="login-email-error" role="alert">{emailError}</p>}
             <p className="identity-note"><ShieldCheck size={15} /> Your organization verifies your account and credentials on Microsoft sign-in.</p>
           </> : <>
-            <p className="login-subtitle">Use a temporary demo account to preview a role-specific workspace.</p>
-            <label className="field-label" htmlFor="demo-role">Demo role</label>
-            <select id="demo-role" className="demo-role-select" value={demoRole} onChange={(event) => setDemoRole(event.target.value)}>
-              <option value="Administrator">Admin</option>
-              <option value="Instructor">Instructor</option>
-              <option value="Student">Student</option>
-            </select>
-            <label className="field-label" htmlFor="demo-email">Demo email address</label>
-            <div className={`input-wrap ${demoEmailError ? 'input-error' : ''}`}><Mail size={17} /><input ref={demoEmailInput} id="demo-email" type="email" autoComplete="username" value={demoEmail} onChange={(event) => { setDemoEmail(event.target.value); setDemoEmailError(''); }} placeholder="Enter your demo email" aria-invalid={Boolean(demoEmailError)} aria-describedby={demoEmailError ? 'demo-email-error' : undefined} required /></div>
+            <p className="login-subtitle">{demoAction === 'register' ? 'Create a demo Student account with any personal email address.' : 'Use a demo account to preview a role-specific workspace.'}</p>
+            <div className="login-mode-switch demo-action-switch" role="tablist" aria-label="Demo account action">
+              <button type="button" role="tab" aria-selected={demoAction === 'login'} className={demoAction === 'login' ? 'selected' : ''} onClick={() => { setDemoAction('login'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); }}>Sign in</button>
+              <button type="button" role="tab" aria-selected={demoAction === 'register'} className={demoAction === 'register' ? 'selected' : ''} onClick={() => { setDemoAction('register'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); }}>Create account</button>
+            </div>
+            {demoAction === 'register' ? <>
+              <label className="field-label" htmlFor="demo-name">Name</label>
+              <div className={`input-wrap ${demoNameError ? 'input-error' : ''}`}><UserRound size={17} /><input ref={demoNameInput} id="demo-name" type="text" autoComplete="name" maxLength={200} value={demoName} onChange={(event) => { setDemoName(event.target.value); setDemoNameError(''); }} placeholder="Enter your name" aria-invalid={Boolean(demoNameError)} aria-describedby={demoNameError ? 'demo-name-error' : undefined} required /></div>
+              {demoNameError && <p className="field-error" id="demo-name-error" role="alert">{demoNameError}</p>}
+            </> : <>
+              <label className="field-label" htmlFor="demo-role">Demo role</label>
+              <select id="demo-role" className="demo-role-select" value={demoRole} onChange={(event) => setDemoRole(event.target.value)}>
+                <option value="Administrator">Admin</option>
+                <option value="Instructor">Instructor</option>
+                <option value="Student">Student</option>
+              </select>
+            </>}
+            <label className="field-label" htmlFor="demo-email">Email address</label>
+            <div className={`input-wrap ${demoEmailError ? 'input-error' : ''}`}><Mail size={17} /><input ref={demoEmailInput} id="demo-email" type="email" autoComplete="username" value={demoEmail} onChange={(event) => { setDemoEmail(event.target.value); setDemoEmailError(''); }} placeholder="you@example.com" aria-invalid={Boolean(demoEmailError)} aria-describedby={demoEmailError ? 'demo-email-error' : undefined} required /></div>
             {demoEmailError && <p className="field-error" id="demo-email-error" role="alert">{demoEmailError}</p>}
-            <label className="field-label" htmlFor="demo-password">Password</label>
-            <div className={`input-wrap demo-password-wrap ${demoPasswordError ? 'input-error' : ''}`}><LockKeyhole size={17} /><input id="demo-password" type={showDemoPassword ? 'text' : 'password'} autoComplete="current-password" value={demoPassword} onChange={(event) => { setDemoPassword(event.target.value); setDemoPasswordError(''); }} placeholder="Enter your demo password" aria-invalid={Boolean(demoPasswordError)} aria-describedby={demoPasswordError ? 'demo-password-error' : undefined} required /><button className="password-visibility" type="button" onClick={() => setShowDemoPassword((visible) => !visible)} aria-label={showDemoPassword ? 'Hide password' : 'Show password'}>{showDemoPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
+            <label className="field-label" htmlFor="demo-password">{demoAction === 'register' ? 'Create password' : 'Password'}</label>
+            <div className={`input-wrap demo-password-wrap ${demoPasswordError ? 'input-error' : ''}`}><LockKeyhole size={17} /><input id="demo-password" type={showDemoPassword ? 'text' : 'password'} autoComplete={demoAction === 'register' ? 'new-password' : 'current-password'} minLength={demoAction === 'register' ? 12 : undefined} maxLength={demoAction === 'register' ? 72 : 128} value={demoPassword} onChange={(event) => { setDemoPassword(event.target.value); setDemoPasswordError(''); }} placeholder={demoAction === 'register' ? '12–72 characters' : 'Enter your demo password'} aria-invalid={Boolean(demoPasswordError)} aria-describedby={demoPasswordError ? 'demo-password-error' : undefined} required /><button className="password-visibility" type="button" onClick={() => setShowDemoPassword((visible) => !visible)} aria-label={showDemoPassword ? 'Hide password' : 'Show password'}>{showDemoPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
             {demoPasswordError && <p className="field-error" id="demo-password-error" role="alert">{demoPasswordError}</p>}
-            <p className="identity-note"><ShieldCheck size={15} /> Demo access is temporary and uses sample portal data.</p>
+            <p className="identity-note"><ShieldCheck size={15} /> {demoAction === 'register' ? 'New demo accounts receive Student access. Use an account password you do not use elsewhere.' : 'Demo access is temporary and uses sample portal data.'}</p>
           </>}
           {error && error !== configurationError && <div className="login-error" role="alert" aria-live="assertive">{error}</div>}
           <button className="button button-primary login-submit" type="submit" disabled={isSigningIn || (mode === 'organization' && Boolean(configurationError))}>
-            {isSigningIn ? <><span className="login-spinner" /> {mode === 'organization' ? 'Connecting to Microsoft…' : 'Signing in…'}</> : <>{mode === 'organization' ? 'Sign in with organizational account' : 'Sign in to demo workspace'} <ArrowRight size={17} /></>}
+            {isSigningIn ? <><span className="login-spinner" /> {mode === 'organization' ? 'Connecting to Microsoft…' : demoAction === 'register' ? 'Creating account…' : 'Signing in…'}</> : <>{mode === 'organization' ? 'Sign in with organizational account' : demoAction === 'register' ? 'Create demo account' : 'Sign in to demo workspace'} <ArrowRight size={17} /></>}
           </button>
           {mode === 'organization' ? <>
             {resetDestination
               ? <a className="button button-secondary recovery-provider-link" href={resetDestination} target="_blank" rel="noopener noreferrer">Forgot password? Continue to your organization’s reset service</a>
               : <p className="recovery-note">Password recovery is managed by your organization. Contact your administrator; no recovery service is configured here.</p>}
             {configurationError && <div className="login-error" role="alert">{configurationError}</div>}
-          </> : <p className="recovery-note">{demoAuthEnabled ? 'Demo passwords are checked by the Learning Hub API and are never saved in the browser.' : 'Demo sign-in is disabled or not configured by your administrator.'}</p>}
+          </> : <p className="recovery-note">{demoAuthEnabled ? 'Demo passwords are hashed and checked by the Learning Hub API. Personal-email demo accounts are not connected to Microsoft Entra ID.' : 'Demo sign-in is disabled by the Learning Hub API.'}</p>}
           <div className="divider"><span>{mode === 'organization' ? 'organization-managed credentials' : 'temporary preview access'}</span></div>
           <div className="login-terms">Terms: pending configuration <span>·</span> Privacy statement: pending configuration</div>
         </form>
@@ -541,6 +592,8 @@ function Login({
 
 function authErrorMessage(error) {
   if (error?.code === 'INVALID_DEMO_CREDENTIALS') return 'The demo email, password, or selected role is incorrect.';
+  if (error?.code === 'DEMO_ACCOUNT_EXISTS') return 'An account already uses this email. Switch to Sign in or use another address.';
+  if (error?.code === 'INVALID_DEMO_REGISTRATION') return error.message;
   if (error?.code === 'DEMO_AUTH_DISABLED') return 'Demo sign-in is disabled or not configured by your administrator.';
   if (error?.code === 'ACCOUNT_PENDING') return 'Your account is awaiting administrator approval. Contact your Learning Hub administrator.';
   if (error?.code === 'ACCOUNT_DISABLED') return 'Your Learning Hub account is disabled. Contact your administrator.';
@@ -549,6 +602,7 @@ function authErrorMessage(error) {
   if (error?.status === 404) return 'The Learning Hub account service was not found. Contact your administrator.';
   if (error?.message?.includes('not configured')) return error.message;
   if (error?.status === 0 || error?.status >= 500) return 'The Learning Hub service is temporarily unavailable. Try again later or contact your administrator.';
+  if (error?.code?.startsWith('DEMO_') && error.message) return error.message;
   if (error?.errorCode === 'user_cancelled') return 'Microsoft sign-in was canceled. You can try again when ready.';
   if (error?.errorCode === 'interaction_in_progress') return 'A Microsoft sign-in request is already in progress. Complete it or reload the page to try again.';
   return 'Microsoft sign-in could not be completed. Check your organization account or contact your administrator.';

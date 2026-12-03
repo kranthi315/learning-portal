@@ -45,6 +45,49 @@ async function findDemoUser(email) {
   return result.recordset[0] || null;
 }
 
+async function insertDemoStudent({ email, displayName, passwordHash }) {
+  const pool = await getPool();
+  try {
+    const result = await pool.request()
+      .input('email', sql.NVarChar(320), email)
+      .input('displayName', sql.NVarChar(200), displayName)
+      .input('passwordHash', sql.VarChar(100), passwordHash)
+      .query(`
+        INSERT INTO dbo.LearningHubDemoUsers (Email, DisplayName, PasswordHash, Role)
+        OUTPUT inserted.DemoUserId, inserted.Email, inserted.DisplayName, inserted.Role, inserted.Status
+        VALUES (@email, @displayName, @passwordHash, 'Student')
+      `);
+    return result.recordset[0];
+  } catch (error) {
+    if (error.number === 2601 || error.number === 2627) {
+      throw errorWithStatus('A demo account with this email already exists. Sign in instead.', 409, 'DEMO_ACCOUNT_EXISTS');
+    }
+    throw error;
+  }
+}
+
+export async function registerDemoStudent(email, password, displayName, createUser = insertDemoStudent) {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const normalizedDisplayName = typeof displayName === 'string' ? displayName.trim() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 320) {
+    throw errorWithStatus('Enter a valid personal email address.', 400, 'INVALID_DEMO_REGISTRATION');
+  }
+  if (!normalizedDisplayName || normalizedDisplayName.length > 200) {
+    throw errorWithStatus('Enter your name (up to 200 characters).', 400, 'INVALID_DEMO_REGISTRATION');
+  }
+  if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72) {
+    throw errorWithStatus('Choose a password with at least 12 characters and no more than 72 UTF-8 bytes.', 400, 'INVALID_DEMO_REGISTRATION');
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await createUser({
+    email: normalizedEmail,
+    displayName: normalizedDisplayName,
+    passwordHash,
+  });
+  return serializeDemoUser(user);
+}
+
 export async function verifyDemoCredentials(email, password, selectedRole, lookupUser = findDemoUser) {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);

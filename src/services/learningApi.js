@@ -153,6 +153,18 @@ export async function signInWithDemo(email, password, role) {
   return result.user;
 }
 
+export async function registerDemoAccount(displayName, email, password) {
+  const result = await demoAuthRequest('register', {
+    method: 'POST',
+    body: JSON.stringify({ displayName, email, password }),
+  });
+  if (!isDemoUser(result?.user) || result.user.role !== 'Student') {
+    throw new LearningApiError('The Learning Hub API returned an invalid demo account.', 502);
+  }
+  demoSessionActive = true;
+  return result.user;
+}
+
 export async function signOutFromDemo() {
   await demoAuthRequest('logout', { method: 'POST' });
   demoSessionActive = false;

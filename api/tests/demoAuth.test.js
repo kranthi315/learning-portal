@@ -8,6 +8,7 @@ import {
   expiredSessionCookie,
   getDemoSessionToken,
   isDemoAuthEnabled,
+  registerDemoStudent,
   sessionCookie,
   verifyDemoCredentials,
   verifyDemoSessionToken,
@@ -62,6 +63,92 @@ test('demo credential verification checks the stored bcrypt hash and selected ro
   await assert.rejects(
     verifyDemoCredentials(user.Email, 'wrong-password', 'Student', lookupUser),
     { code: 'INVALID_DEMO_CREDENTIALS', status: 401 },
+  );
+});
+
+test('demo registration accepts personal email domains and provisions a Student with a bcrypt password hash', async () => {
+  let insertedUser;
+  const user = await registerDemoStudent(
+    '  Learner.Personal@Gmail.com ',
+    'a secure password 123',
+    ' Personal Learner ',
+    async (newUser) => {
+      insertedUser = newUser;
+      return {
+        DemoUserId: demoUserId,
+        Email: newUser.email,
+        DisplayName: newUser.displayName,
+        Role: 'Student',
+        Status: 'Active',
+      };
+    },
+  );
+
+  assert.equal(insertedUser.email, 'learner.personal@gmail.com');
+  assert.equal(insertedUser.displayName, 'Personal Learner');
+  assert.notEqual(insertedUser.passwordHash, 'a secure password 123');
+  assert.match(insertedUser.passwordHash, /^\$2[aby]\$/);
+  assert.equal(await bcrypt.compare('a secure password 123', insertedUser.passwordHash), true);
+  assert.deepEqual(user, {
+    userId: demoUserId,
+    email: 'learner.personal@gmail.com',
+    displayName: 'Personal Learner',
+    role: 'Student',
+    status: 'Active',
+    profile: {},
+  });
+  const authenticatedUser = await verifyDemoCredentials(
+    'LEARNER.PERSONAL@GMAIL.COM',
+    'a secure password 123',
+    'Student',
+    async (email) => email === insertedUser.email ? {
+      DemoUserId: demoUserId,
+      Email: insertedUser.email,
+      DisplayName: insertedUser.displayName,
+      PasswordHash: insertedUser.passwordHash,
+      Role: 'Student',
+      Status: 'Active',
+    } : null,
+  );
+  assert.equal(authenticatedUser.userId, demoUserId);
+  assert.equal(authenticatedUser.email, 'learner.personal@gmail.com');
+  await assert.rejects(
+    verifyDemoCredentials(
+      'learner.personal@gmail.com',
+      'a secure password 123',
+      'Administrator',
+      async () => ({
+        DemoUserId: demoUserId,
+        Email: insertedUser.email,
+        DisplayName: insertedUser.displayName,
+        PasswordHash: insertedUser.passwordHash,
+        Role: 'Student',
+        Status: 'Active',
+      }),
+    ),
+    { code: 'INVALID_DEMO_CREDENTIALS', status: 401 },
+  );
+});
+
+test('demo registration rejects invalid input and never accepts a caller-selected role', async () => {
+  await assert.rejects(
+    registerDemoStudent('not-an-email', 'a secure password 123', 'Personal Learner', async () => {
+      assert.fail('Invalid email must not reach user creation.');
+    }),
+    { code: 'INVALID_DEMO_REGISTRATION', status: 400 },
+  );
+  await assert.rejects(
+    registerDemoStudent('learner@example.com', 'short', 'Personal Learner', async () => {
+      assert.fail('Invalid password must not reach user creation.');
+    }),
+    { code: 'INVALID_DEMO_REGISTRATION', status: 400 },
+  );
+  await assert.rejects(
+    registerDemoStudent('learner@example.com', 'a secure password 123', 'Personal Learner', async (newUser) => {
+      assert.equal(Object.hasOwn(newUser, 'role'), false);
+      throw Object.assign(new Error('Duplicate email'), { number: 2627 });
+    }),
+    { code: 'DEMO_ACCOUNT_EXISTS', status: 409 },
   );
 });
 
