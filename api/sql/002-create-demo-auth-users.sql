@@ -51,6 +51,16 @@ BEGIN
     VALUES (N'admin@learninghub.demo', N'Demo Administrator',
       '$2b$12$Om8ory9NwDJpCXakfo1yve6p9kLSm.6CU0IVE6yMiSW9sn/i77W92', 'Administrator');
 END;
+ELSE
+BEGIN
+    UPDATE dbo.LearningHubDemoUsers
+    SET DisplayName = N'Demo Administrator',
+        PasswordHash = '$2b$12$Om8ory9NwDJpCXakfo1yve6p9kLSm.6CU0IVE6yMiSW9sn/i77W92',
+        Role = 'Administrator',
+        Status = 'Active',
+        UpdatedAt = SYSUTCDATETIME()
+    WHERE Email = N'admin@learninghub.demo';
+END;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.LearningHubDemoUsers WHERE Email = N'instructor@learninghub.demo')
 BEGIN
@@ -58,10 +68,30 @@ BEGIN
     VALUES (N'instructor@learninghub.demo', N'Demo Instructor',
       '$2b$12$31QHL9lXOug/24281Hgw0ewbLEb0bGQtA3y62NiW5czfYOS9gdvkW', 'Instructor');
 END;
+ELSE
+BEGIN
+    UPDATE dbo.LearningHubDemoUsers
+    SET DisplayName = N'Demo Instructor',
+        PasswordHash = '$2b$12$31QHL9lXOug/24281Hgw0ewbLEb0bGQtA3y62NiW5czfYOS9gdvkW',
+        Role = 'Instructor',
+        Status = 'Active',
+        UpdatedAt = SYSUTCDATETIME()
+    WHERE Email = N'instructor@learninghub.demo';
+END;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.LearningHubDemoUsers WHERE Email = N'student@learninghub.demo')
 BEGIN
     INSERT INTO dbo.LearningHubDemoUsers (Email, DisplayName, PasswordHash, Role)
     VALUES (N'student@learninghub.demo', N'Demo Student',
       '$2b$12$a4Q.qbMrwzw5nyNYp6AqjOAY7ct5z/3DTQ9wwt0pNQ3cSkzTpmpFS', 'Student');
+END;
+ELSE
+BEGIN
+    UPDATE dbo.LearningHubDemoUsers
+    SET DisplayName = N'Demo Student',
+        PasswordHash = '$2b$12$a4Q.qbMrwzw5nyNYp6AqjOAY7ct5z/3DTQ9wwt0pNQ3cSkzTpmpFS',
+        Role = 'Student',
+        Status = 'Active',
+        UpdatedAt = SYSUTCDATETIME()
+    WHERE Email = N'student@learninghub.demo';
 END;

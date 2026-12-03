@@ -50,7 +50,7 @@ function App() {
   });
   const [signedIn, setSignedIn] = useState(false);
   const [isDemoSession, setIsDemoSession] = useState(false);
-  const [demoAuthEnabled, setDemoAuthEnabled] = useState(demoLoginEnabledByBuild);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [page, setPage] = useState('dashboard');
   const [role, setRole] = useState(null);
   const [preferenceStore, setPreferenceStore] = useDemoState('preferences', {});
@@ -367,7 +367,7 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><div className="help-icon"><Sparkles size={17} /></div><strong>Keep growing</strong><p>Your next skill is one lesson away.</p><button onClick={() => navigate('catalog')}>Explore courses <ArrowRight size={14} /></button></div>
-          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{role} · Organizational account</small></div><MoreHorizontal size={19} /></button>
+          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{role} · {isDemoSession ? 'Demo account' : 'Organizational account'}</small></div><MoreHorizontal size={19} /></button>
         </div>
       </aside>
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
@@ -378,12 +378,12 @@ function App() {
           <div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search courses" placeholder="Search anything..." value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setCourseSearch(event.target.value); if (event.target.value) navigate('catalog'); }} /><kbd>Ctrl K</kbd></label><button className="icon-btn notification-btn" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} onClick={() => navigate('notifications')}><Bell size={19} />{unreadCount > 0 && <i />}</button><button className="top-avatar top-avatar-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-label="Open account menu">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div>
         </header>
         <div className="page-content">{renderPage()}</div>
-        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> Organization account</span><span>Terms and privacy documents pending configuration</span></footer>
+        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> {isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
       </main>
       {profileMenuOpen && <>
         <button className="menu-dismiss" onClick={() => setProfileMenuOpen(false)} aria-label="Close account menu" />
         <section className="account-menu" aria-label="Profile and account menu">
-          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.email}</span><small>{role} · Microsoft Entra ID</small></div></div>
+          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.email}</span><small>{role} · {isDemoSession ? 'Demo account' : 'Microsoft Entra ID'}</small></div></div>
           <div className="account-menu-items">
             {['My Profile', 'Account Settings', 'Notification Preferences', 'Help and Support', 'About Learning Hub'].map((label, index) => {
               const Icon = [UserRound, Settings, Bell, LifeBuoy, CircleHelp][index];
@@ -393,7 +393,7 @@ function App() {
           <button className="account-signout" onClick={() => { setProfileMenuOpen(false); setLogoutConfirm(true); }}><LogOut size={16} /> Sign out</button>
         </section>
       </>}
-      {logoutConfirm && <div className="modal-backdrop" role="presentation"><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div className="modal-icon"><LogOut size={19} /></div><h2 id="logout-title">Sign out of Learning Hub?</h2><p>You will be redirected to Microsoft Entra ID. Your sign-in session is managed by your organization.</p><div className="modal-actions"><Button variant="secondary" onClick={() => setLogoutConfirm(false)}>Cancel</Button><Button onClick={handleSignOut}>Sign out</Button></div></section></div>}
+      {logoutConfirm && <div className="modal-backdrop" role="presentation"><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div className="modal-icon"><LogOut size={19} /></div><h2 id="logout-title">Sign out of Learning Hub?</h2><p>{isDemoSession ? 'Your temporary demo session will be ended.' : 'You will be redirected to Microsoft Entra ID. Your sign-in session is managed by your organization.'}</p><div className="modal-actions"><Button variant="secondary" onClick={() => setLogoutConfirm(false)}>Cancel</Button><Button onClick={handleSignOut}>Sign out</Button></div></section></div>}
       {toast && <div className="toast"><CheckCircle2 size={18} />{toast}<button onClick={() => setToast('')}><X size={15} /></button></div>}
     </div>
   );
@@ -418,8 +418,8 @@ function App() {
         onRead={(title) => setReadNotifications((current) => current.includes(title) ? current : [...current, title])}
         onSettings={() => navigate('notification-settings')}
       />;
-      case 'profile': return <ProfilePage profile={profile} account={account} role={role} onSave={saveProfile} />;
-      case 'account-settings': return <AccountSettings account={account} role={role} onSignOut={() => setLogoutConfirm(true)} />;
+      case 'profile': return <ProfilePage profile={profile} account={account} role={role} isDemoSession={isDemoSession} onSave={saveProfile} />;
+      case 'account-settings': return <AccountSettings account={account} role={role} isDemoSession={isDemoSession} onSignOut={() => setLogoutConfirm(true)} />;
       case 'notification-settings': return <NotificationSettings preferences={preferences} onChange={updatePreference} />;
       case 'help': return <HelpPage />;
       case 'about': return <AboutPage />;
@@ -908,36 +908,36 @@ function Notifications({ readIds, filter, setFilter, onReadAll, onRead, onSettin
   </>;
 }
 
-function ProfilePage({ profile, account, role, onSave }) {
+function ProfilePage({ profile, account, role, isDemoSession, onSave }) {
   const [draft, setDraft] = useState(profile);
   useEffect(() => setDraft(profile), [profile]);
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
   return <>
-    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={<Button icon={Check} onClick={() => onSave(draft)}>Save changes</Button>} />
-    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
-      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{draft.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{draft.displayName}</h2><p>{draft.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> {role}</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>Organizational account</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.email}</b></div></section>
-      <section className="panel profile-form-panel"><div className="eyebrow">PERSONAL INFORMATION</div><h2>Profile details</h2><p className="form-description">Your email and identity are managed by your sign-in provider.</p>
+    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={!isDemoSession && <Button icon={Check} onClick={() => onSave(draft)}>Save changes</Button>} />
+    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); if (!isDemoSession) onSave(draft); }}>
+      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{draft.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{draft.displayName}</h2><p>{draft.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> {role}</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>{isDemoSession ? 'Demo account' : 'Organizational account'}</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.email}</b></div></section>
+      <section className="panel profile-form-panel"><div className="eyebrow">PERSONAL INFORMATION</div><h2>Profile details</h2><p className="form-description">{isDemoSession ? 'Profile changes are not persisted for demo accounts.' : 'Your email and identity are managed by your sign-in provider.'}</p>
         <div className="form-grid">
-          <label className="field-label">Display name<input value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} required maxLength={80} /></label>
+          <label className="field-label">Display name<input value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} required maxLength={80} readOnly={isDemoSession} /></label>
           <label className="field-label">Email address<input value={account?.email || ''} readOnly disabled /></label>
-          <label className="field-label">Job title<input value={draft.designation} onChange={(event) => update('designation', event.target.value)} maxLength={100} /></label>
-          <label className="field-label">Department<input value={draft.department} onChange={(event) => update('department', event.target.value)} maxLength={80} /></label>
-          <label className="field-label">Phone number<input type="tel" value={draft.phone} onChange={(event) => update('phone', event.target.value)} maxLength={30} /></label>
+          <label className="field-label">Job title<input value={draft.designation} onChange={(event) => update('designation', event.target.value)} maxLength={100} readOnly={isDemoSession} /></label>
+          <label className="field-label">Department<input value={draft.department} onChange={(event) => update('department', event.target.value)} maxLength={80} readOnly={isDemoSession} /></label>
+          <label className="field-label">Phone number<input type="tel" value={draft.phone} onChange={(event) => update('phone', event.target.value)} maxLength={30} readOnly={isDemoSession} /></label>
           <label className="field-label">Employee ID<input value={draft.employeeId} readOnly disabled /></label>
           <label className="field-label">Manager<input value={draft.manager} readOnly disabled /></label>
         </div>
-        <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile changes are saved by your organization’s Learning Hub API.</span><Button type="submit" icon={Check}>Save profile</Button></div>
+        {!isDemoSession && <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile changes are saved by your organization’s Learning Hub API.</span><Button type="submit" icon={Check}>Save profile</Button></div>}
       </section>
     </form>
   </>;
 }
 
-function AccountSettings({ account, role, onSignOut }) {
+function AccountSettings({ account, role, isDemoSession, onSignOut }) {
   return <>
     <PageHeader eyebrow="SECURITY & ACCOUNT" title="Account Settings" description="Review your sign-in method and account details." />
     <div className="settings-grid">
-      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>Identity credentials are controlled by Microsoft Entra ID. Application access and role are provided by the Learning Hub API.</p><div className="setting-detail-row"><span>Email address</span><b>{account?.email}</b></div><div className="setting-detail-row"><span>Provider</span><b>Microsoft Entra ID</b></div><div className="setting-detail-row"><span>Application role</span><b>{role}</b></div><div className="integration-note"><ShieldCheck size={16} /> The API must validate every access token and enforce the role returned for this account.</div><Button variant="secondary" icon={LogOut} onClick={onSignOut}>Sign out</Button></section>
-      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>Organization-managed security</h2><p>Your organization handles password, MFA, conditional access, and recovery policies.</p><div className="security-status"><CheckCircle2 size={17} /><span><b>Microsoft Entra ID</b><small>Credentials are entered only on Microsoft sign-in pages.</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> Session tokens use the MSAL session storage cache and are not written to localStorage.</div></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>{isDemoSession ? 'Demo credentials are verified by the Learning Hub API. Application role is assigned and enforced by the server.' : 'Identity credentials are controlled by Microsoft Entra ID. Application access and role are provided by the Learning Hub API.'}</p><div className="setting-detail-row"><span>Email address</span><b>{account?.email}</b></div><div className="setting-detail-row"><span>Provider</span><b>{isDemoSession ? 'Learning Hub Demo Authentication' : 'Microsoft Entra ID'}</b></div><div className="setting-detail-row"><span>Application role</span><b>{role}</b></div><div className="integration-note"><ShieldCheck size={16} /> The API must validate every access token and enforce the role returned for this account.</div><Button variant="secondary" icon={LogOut} onClick={onSignOut}>Sign out</Button></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>{isDemoSession ? 'Temporary demo security' : 'Organization-managed security'}</h2><p>{isDemoSession ? 'Demo passwords are stored as bcrypt hashes and checked by the backend.' : 'Your organization handles password, MFA, conditional access, and recovery policies.'}</p><div className="security-status"><CheckCircle2 size={17} /><span><b>{isDemoSession ? 'Signed session cookie' : 'Microsoft Entra ID'}</b><small>{isDemoSession ? 'The API issues an HTTP-only signed cookie that expires after one hour.' : 'Credentials are entered only on Microsoft sign-in pages.'}</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> {isDemoSession ? 'Demo sign-out clears the server session cookie.' : 'Session tokens use the MSAL session storage cache and are not written to localStorage.'}</div></section>
     </div>
   </>;
 }

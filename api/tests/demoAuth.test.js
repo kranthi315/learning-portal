@@ -227,16 +227,19 @@ test('demo state-changing endpoints require an explicitly allowed browser origin
 
 test('SQL demo seed contains all roles with bcrypt hashes and no plaintext passwords', async () => {
   const seed = await readFile(new URL('../sql/002-create-demo-auth-users.sql', import.meta.url), 'utf8');
-  for (const [email, role] of [
-    ['admin@learninghub.demo', 'Administrator'],
-    ['instructor@learninghub.demo', 'Instructor'],
-    ['student@learninghub.demo', 'Student'],
-  ]) {
-    assert.match(seed, new RegExp(`${email.replaceAll('.', '\\.')}[^\\n]*`));
-    assert.match(seed, new RegExp(`'${role}'`));
+  const accounts = [
+    ['admin@learninghub.demo', 'Administrator', 'AdminDemo@2026'],
+    ['instructor@learninghub.demo', 'Instructor', 'InstructorDemo@2026'],
+    ['student@learninghub.demo', 'Student', 'StudentDemo@2026'],
+  ];
+  for (const [email, role, password] of accounts) {
+    const escapedEmail = email.replaceAll('.', '\\.');
+    const seedRow = seed.match(new RegExp(
+      `VALUES\\s*\\(N'${escapedEmail}',\\s*N'[^']+',\\s*'(\\$2b\\$12\\$[./A-Za-z0-9]{53})',\\s*'${role}'\\)`,
+    ));
+    assert.ok(seedRow, `Expected a bcrypt seed row for ${email} with role ${role}.`);
+    assert.equal(await bcrypt.compare(password, seedRow[1]), true);
+    assert.ok(seed.includes(`PasswordHash = '${seedRow[1]}'`));
   }
-  const hashes = [...seed.matchAll(/'\$2b\$12\$[^']+'/g)].map(([hash]) => hash.slice(1, -1));
-  assert.equal(hashes.length, 3);
-  assert.ok(hashes.every((hash) => /^\$2b\$12\$[./A-Za-z0-9]{53}$/.test(hash)));
   assert.doesNotMatch(seed, /AdminDemo@2026|InstructorDemo@2026|StudentDemo@2026/);
 });
