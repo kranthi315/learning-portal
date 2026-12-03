@@ -141,3 +141,4 @@ jobs:
           app-name: 'learninghubportal'
           slot-name: 'Production'
           package: function-app
+          remote-build: true
