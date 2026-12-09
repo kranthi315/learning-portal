@@ -1,6 +1,6 @@
 # Microsoft Learning Hub
 
-A React/Vite learning portal prototype with Microsoft Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. A separately enabled demo sign-in is available for temporary role previews. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
+A React/Vite learning portal prototype with Microsoft Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. Visitors can explore the existing portal immediately in a no-login Guest Demo Preview with fictional sample profiles and locally simulated learning actions. The profile menu switches between Student, Instructor, and Administrator interface previews; those previews do not authenticate the guest or grant any protected API privileges. Organization and API-backed demo sign-in remain available separately. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
 
 ## Local development
 
@@ -10,7 +10,7 @@ npm run dev
 npm test
 ```
 
-Organizational sign-in uses Microsoft Entra hosted redirect authentication through MSAL. Demo sign-in is a separate API-backed option; it uses bcrypt hashes from Azure SQL and an HTTP-only, signed, one-hour session cookie. Demo credentials and role selection are never trusted or stored in React. The demo option is off unless the API administrator enables it, and production additionally requires `DEMO_AUTH_ALLOW_PRODUCTION=true`. These fixed demo accounts are for temporary previews only; do not grant them access to real learner data and disable them when the demonstration ends.
+Organizational sign-in uses Microsoft Entra hosted redirect authentication through MSAL and is opened from the guest profile menu under **Sign in with an account**. API-backed demo sign-in is also available on that sign-in page; it uses bcrypt hashes from Azure SQL and an HTTP-only, signed, one-hour session cookie. Demo credentials and server roles are never trusted or stored in React. API-backed demo sign-in is off unless the API administrator enables it, and production additionally requires `DEMO_AUTH_ALLOW_PRODUCTION=true`. These fixed demo accounts are for temporary previews only; do not grant them access to real learner data and disable them when the demonstration ends.
 
 For the API:
 
@@ -113,19 +113,23 @@ Confirm exactly one row changed. Never bootstrap by email alone. The administrat
 
 The implemented API surface is:
 
+The backend's OpenAPI 3.1 JSON specification is available at [api/openapi.json](./api/openapi.json). It documents the current Azure Functions HTTP routes and auth schemes. It is a static specification file; the API does not currently serve Swagger UI or an `/openapi.json` route.
+
 | Method | Route | Access |
 |---|---|---|
 | `GET` | `/api/demo-auth/config` | Public; reports whether demo sign-in is enabled |
-| `POST` | `/api/demo-auth/login` | Demo account credentials verified by the API; sets an HTTP-only session cookie |
-| `POST` | `/api/demo-auth/register` | Creates a personal-email demo Student account with a bcrypt password hash and signs it in |
+| `POST` | `/api/auth/demo/login` | Demo account credentials verified by the API; sets an HTTP-only session cookie |
+| `POST` | `/api/auth/demo/register` | Creates a personal-email demo Student account with a bcrypt password hash; sign in separately |
 | `GET` | `/api/demo-auth/session` | Valid, unexpired demo cookie and active SQL account |
-| `POST` | `/api/demo-auth/logout` | Clears the demo session cookie |
-| `GET` | `/api/me` | Valid Entra bearer token or demo cookie; active account |
+| `POST` | `/api/auth/logout` | Clears the demo session cookie |
+| `GET` | `/api/auth/me` | Valid Entra bearer token or demo cookie; active account |
 | `PATCH` | `/api/me/profile` | Active Entra account; demo profile edits are not persisted |
 | `GET` | `/api/admin/users` | Active Administrator from Entra or demo account; returns that identity directory |
 | `PATCH` | `/api/admin/users/{userId}` | Active Administrator; role/status changes are server-validated and audited |
 
 Profile and role updates are parameterized Azure SQL operations. Demo account passwords are bcrypt hashes in `LearningHubDemoUsers`; demo administrator updates are recorded in `LearningHubDemoUserAccessAudit`. A person can register using any syntactically valid email domain, including personal email providers. Registration always assigns `Student` on the server and requires a password of at least 12 characters and at most 72 UTF-8 bytes; it does not verify control of the email address, so use only for the temporary demo and never reuse a real account password. Admin and Instructor accounts remain pre-provisioned and cannot be self-selected. The browser does not set the caller's role. The Admin user-management API checks Administrator permissions server-side. Instructor course/assignment/assessment management and other remaining LMS operations are UI prototypes backed by sample data, not implemented protected APIs yet.
+
+The former `/api/demo-auth/login`, `/api/demo-auth/register`, `/api/demo-auth/logout`, and `/api/me` paths remain available for existing clients.
 
 ### 4. Static Web Apps and deployment
 
@@ -135,9 +139,9 @@ The repository currently also contains a legacy Azure App Service deployment wor
 
 The existing App Service workflow has the portal's public Entra client ID, tenant-specific authority, API scope, and exact redirect URI configured as Vite build environment values. Its `VITE_API_BASE_URL` points to the deployed Functions API origin. A missing or incorrect API URL keeps application sign-in disabled after the Entra redirect because the portal must retrieve the server-authorized role. Register the exact redirect URI shown in `.github/workflows/main_my-webapp-dcb92885.yml` as a **Single-page application** redirect URI in Entra.
 
-The current App Service workflow sets `VITE_API_BASE_URL=https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net` and `VITE_ENABLE_DEMO_LOGIN=true`; these Vite values are public build-time settings, not secrets. The flag only makes Demo Login the default tab. The tab remains disabled until `/api/demo-auth/config` confirms the server has enabled demo auth; an unavailable config endpoint does not enable demo access. In production, the backend additionally requires `DEMO_AUTH_ALLOW_PRODUCTION=true` and a valid signing secret. Demo sign-in does not require `VITE_ENTRA_CLIENT_ID`; the organization tab continues to use Entra separately.
+The current App Service workflow sets `VITE_API_BASE_URL=https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net` and `VITE_ENABLE_DEMO_LOGIN=true`; these Vite values are public build-time settings, not secrets. The flag only makes Demo Login the default tab. The tab remains disabled until `/api/demo-auth/config` confirms the server has enabled demo auth; if the API cannot be reached, the login page reports that separately instead of implying the administrator disabled the feature. In production, the backend additionally requires `DEMO_AUTH_ALLOW_PRODUCTION=true` and a valid signing secret. Demo sign-in does not require `VITE_ENTRA_CLIENT_ID`; the organization tab continues to use Entra separately.
 
-The Function App target is subscription `142ff277-23b0-4aa7-a1a9-3c5aed1ff1bb`, resource group `rg-learning-portal`, app `learninghubportal`. Set `DEMO_AUTH_ENABLED=true`, `DEMO_AUTH_ALLOW_PRODUCTION=true`, and a server-only `DEMO_AUTH_TOKEN_SECRET` of at least 32 bytes on the Function App for temporary production demo access. Configure `SQL_SERVER=learningportalserver1.database.windows.net`, `SQL_DATABASE=learning-portal-DB`, and `API_ALLOWED_ORIGINS` to the exact portal origin; enable matching Function App CORS. Before deploying to Flex Consumption, create the private `app-package-learninghubportal` blob container in the Function App storage account and grant `learninghubportal-uami` blob access for deployment and host storage. The Function App workflow configures the container endpoint, Node.js 22 runtime, 2,048 MB instance memory, a 40-instance maximum, managed-identity host storage, SQL connection settings, Entra tenant/audience, allowed portal origin, CORS, and demo-auth settings. If `DEMO_AUTH_TOKEN_SECRET` is absent or empty, the workflow generates a random server-side value and preserves it on subsequent deployments. Apply both SQL migrations and grant the Function App managed identity `SELECT, INSERT, UPDATE` on `dbo.LearningHubDemoUsers` for sign-in, self-registration, and user management. Keep demo accounts away from real learner data and disable production demo authentication when the preview ends.
+The Function App target is subscription `142ff277-23b0-4aa7-a1a9-3c5aed1ff1bb`, resource group `rg-learning-portal`, app `learninghubportal`. Set `DEMO_AUTH_ENABLED=true`, `DEMO_AUTH_ALLOW_PRODUCTION=true`, and a server-only `DEMO_AUTH_TOKEN_SECRET` of at least 32 bytes on the Function App for temporary production demo access. Configure `SQL_SERVER=learningportalserver1.database.windows.net`, `SQL_DATABASE=learning-portal-DB`, and `API_ALLOWED_ORIGINS` to the exact portal origin; enable matching Function App CORS. Before deploying to Flex Consumption, create the private `app-package-learninghubportal` blob container in the Function App storage account and grant `learninghubportal-uami` blob access for deployment and host storage. The Function App workflow configures the container endpoint, Node.js 22 runtime, 2,048 MB instance memory, a 40-instance maximum, managed-identity host storage, SQL connection settings, Entra tenant/audience, allowed portal origin, CORS, and demo-auth settings. If `DEMO_AUTH_TOKEN_SECRET` is missing or shorter than 32 bytes, the workflow generates a random server-side value and preserves it on subsequent deployments. Apply both SQL migrations and grant the Function App managed identity `SELECT, INSERT, UPDATE` on `dbo.LearningHubDemoUsers` for sign-in, self-registration, and user management. Keep demo accounts away from real learner data and disable production demo authentication when the preview ends.
 
 To test personal-email registration locally:
 
@@ -147,7 +151,7 @@ To test personal-email registration locally:
 4. Run `npm ci` and `npm start` in `api/`, then run `npm install` and `npm run dev` in the portal root.
 5. Select **Demo Login → Sign in** and choose the matching role for one of the seeded demo addresses above. Confirm the role-specific navigation; try opening **Admin dashboard** or **Instructor dashboard** with a Student account and confirm access is denied. Use **Sign out** to end the HTTP-only session. To check self-registration separately, select **Create account** and use a personal address, a name, and a password of at least 12 characters (maximum 72 UTF-8 bytes); the new account receives Student access. Then sign out and sign in with that address.
 
-For deployment, set `VITE_API_BASE_URL` and `VITE_ENABLE_DEMO_LOGIN=true` in the frontend build workflow before building. Configure the Function App values above, deploy the API, and verify `GET https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net/api/demo-auth/config` returns `{"enabled":true}`. Then deploy/rebuild the frontend, hard-refresh the portal, create a personal-email Student account, sign out, and sign in again. A successful frontend deployment alone does not mean API sign-in is available.
+For deployment, set `VITE_API_BASE_URL` and `VITE_ENABLE_DEMO_LOGIN=true` in the frontend build workflow before building. Configure the Function App values above, deploy the API, and verify `GET https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net/api/demo-auth/config` returns `{"enabled":true}`. Then deploy/rebuild the frontend, hard-refresh the portal, create a personal-email Student account, and sign in on the login tab to open the Student dashboard. A successful frontend deployment alone does not mean API sign-in is available.
 
 ## Authentication boundaries
 

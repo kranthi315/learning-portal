@@ -9,6 +9,14 @@ export const courses = [
   { id: 'devops', title: 'Azure DevOps Fundamentals', code: 'AZ-400', category: 'DevOps', difficulty: 'Intermediate', duration: '14 hours', instructor: 'Noah Kim', progress: 0, enrolled: false, color: 'green', icon: '⟳', description: 'Plan, build, and deliver software with modern DevOps practices and Azure tooling.' },
 ];
 
+export const demoUsers = [
+  { userId: 'demo-student-alex', email: 'alex.morgan@example.com', displayName: 'Alex Morgan', role: 'Student', status: 'Active', profile: {} },
+  { userId: 'demo-student-jamie', email: 'jamie.chen@example.com', displayName: 'Jamie Chen', role: 'Student', status: 'Active', profile: {} },
+  { userId: 'demo-instructor-casey', email: 'casey.rivera@example.com', displayName: 'Casey Rivera', role: 'Instructor', status: 'Active', profile: {} },
+  { userId: 'demo-instructor-taylor', email: 'taylor.bennett@example.com', displayName: 'Taylor Bennett', role: 'Instructor', status: 'Active', profile: {} },
+  { userId: 'demo-admin-jordan', email: 'jordan.lee@example.com', displayName: 'Jordan Lee', role: 'Administrator', status: 'Active', profile: {} },
+];
+
 export const lessons = [
   { title: 'Welcome to Azure', duration: '4 min', type: 'video' },
   { title: 'What is cloud computing?', duration: '12 min', type: 'video' },

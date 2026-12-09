@@ -6,7 +6,7 @@ import {
   LifeBuoy, LockKeyhole, LogOut, Mail, Menu, MessageSquareText, MoreHorizontal, Play, Plus, Search,
   Settings, ShieldCheck, SlidersHorizontal, Sparkles, Upload, UserCog, UserRound, Users, X, Zap,
 } from 'lucide-react';
-import { assignments as initialAssignments, courses, lessons, notifications, quizQuestions } from './data.js';
+import { assignments as initialAssignments, courses, demoUsers, lessons, notifications, quizQuestions } from './data.js';
 import { getAuthConfigurationError, getPasswordResetUrl, initializeAuth, signInWithMicrosoft, signOutFromMicrosoft } from './services/auth.js';
 import { createCertificatePdf } from './services/certificatePdf.js';
 import { useDemoState } from './services/demoState.js';
@@ -17,12 +17,20 @@ import {
 } from './services/learningApi.js';
 
 const demoLoginEnabledByBuild = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+const hasAuthRedirectResponse = /(?:^|[#&?])(?:code|error)=/i.test(`${window.location.search}${window.location.hash}`);
+const guestProfiles = {
+  Student: demoUsers[0],
+  Instructor: demoUsers[2],
+  Administrator: demoUsers[4],
+};
 const learningLinks = [['Dashboard', LayoutDashboard], ['My learning', GraduationCap], ['Course catalog', BookOpen]];
 const activityLinks = [['Assignments', FileCheck2], ['Assessments', CircleHelp], ['Certifications', Award], ['Notifications', Bell]];
-const roleLinks = {
-  Instructor: [['Instructor dashboard', BriefcaseBusiness]],
-  Administrator: [['Admin dashboard', BarChart3], ['User management', Users], ['Reports & analytics', Activity]],
-};
+const roleLinks = [
+  ['Instructor dashboard', BriefcaseBusiness],
+  ['Admin dashboard', BarChart3],
+  ['User management', Users],
+  ['Reports & analytics', Activity],
+];
 const pageMap = {
   Dashboard: 'dashboard', 'Course catalog': 'catalog', 'My learning': 'learning',
   Assignments: 'assignments', Assessments: 'assessments', Certifications: 'certifications',
@@ -42,17 +50,18 @@ const preferenceDefaults = {
 const fmt = (n) => String(n).padStart(2, '0');
 
 function App() {
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(!hasAuthRedirectResponse);
+  const [authFlowRequested, setAuthFlowRequested] = useState(hasAuthRedirectResponse);
   const [authError, setAuthError] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [account, setAccount] = useState(() => {
-    return null;
-  });
-  const [signedIn, setSignedIn] = useState(false);
+  const [account, setAccount] = useState(hasAuthRedirectResponse ? null : guestProfiles.Student);
+  const [signedIn, setSignedIn] = useState(!hasAuthRedirectResponse);
   const [isDemoSession, setIsDemoSession] = useState(false);
+  const [isGuestDemo, setIsGuestDemo] = useState(!hasAuthRedirectResponse);
   const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [demoAuthStatus, setDemoAuthStatus] = useState('checking');
   const [page, setPage] = useState('dashboard');
-  const [role, setRole] = useState(null);
+  const [role, setRole] = useState(hasAuthRedirectResponse ? null : 'Student');
   const [preferenceStore, setPreferenceStore] = useDemoState('preferences', {});
   const [courseId, setCourseId] = useState('az900');
   const [enrolledCourseIds, setEnrolledCourseIds] = useDemoState('enrolled-courses', courses.filter((course) => course.enrolled).map((course) => course.id));
@@ -96,10 +105,11 @@ function App() {
   const navGroups = [
     { label: 'LEARN', links: learningLinks },
     { label: 'MY ACTIVITY', links: activityLinks },
-    ...(roleLinks[role] ? [{ label: 'MANAGE', links: roleLinks[role] }] : []),
+    { label: 'MANAGE', links: roleLinks },
   ];
 
   useEffect(() => {
+    if (!authFlowRequested) return undefined;
     let active = true;
     const restoreMicrosoftSession = async () => {
       if (getAuthConfigurationError()) return false;
@@ -112,6 +122,9 @@ function App() {
           setRole(applicationUser.role);
           setSignedIn(true);
           setIsDemoSession(false);
+          setIsGuestDemo(false);
+          setAuthFlowRequested(false);
+          setAuthReady(true);
           setDemoSessionActive(false);
         }
         return true;
@@ -123,26 +136,49 @@ function App() {
         return false;
       }
     };
-    const restoreDemoSessionIfPresent = async () => {
+    const checkDemoAuthConfiguration = async () => {
       try {
         const configuration = await getDemoAuthConfiguration();
-        if (active) setDemoAuthEnabled(configuration.enabled);
+        if (active) {
+          setDemoAuthEnabled(configuration.enabled);
+          setDemoAuthStatus(configuration.enabled ? 'enabled' : 'disabled');
+        }
+        return configuration.enabled;
+      } catch (error) {
+        console.error('Unable to check the demo sign-in service.', error);
+        if (active) {
+          setDemoAuthEnabled(false);
+          setDemoAuthStatus('unavailable');
+          setAuthError(authErrorMessage(error));
+        }
+        return false;
+      }
+    };
+    const restoreDemoSessionIfPresent = async () => {
+      if (!await checkDemoAuthConfiguration()) return false;
+      try {
         const demoUser = await restoreDemoSession();
         if (!demoUser || !active) return false;
         setAccount(demoUser);
         setRole(demoUser.role);
         setSignedIn(true);
         setIsDemoSession(true);
+        setIsGuestDemo(false);
+        setAuthFlowRequested(false);
+        setAuthReady(true);
         setAuthError('');
         return true;
       } catch (error) {
-        console.error('Unable to check the demo sign-in service.', error);
+        console.error('Unable to restore the demo sign-in session.', error);
+        if (active) {
+          setAuthError(authErrorMessage(error));
+        }
         return false;
       }
     };
     const restoreSession = async () => {
-      const redirectResponse = /(?:^|[#&?])(?:code|error)=/i.test(`${window.location.search}${window.location.hash}`);
-      if (redirectResponse) {
+      if (hasAuthRedirectResponse) {
+        await checkDemoAuthConfiguration();
         await restoreMicrosoftSession();
         return;
       }
@@ -156,15 +192,19 @@ function App() {
       if (active) setAuthReady(true);
     });
     return () => { active = false; };
-  }, []);
+  }, [authFlowRequested]);
   useEffect(() => {
     if (!signedIn) return undefined;
     const handleSessionExpired = (event) => {
       setAccount(null);
-      setRole(null);
-      setSignedIn(false);
       setIsDemoSession(false);
       setDemoSessionActive(false);
+      setIsGuestDemo(true);
+      setAccount(guestProfiles.Student);
+      setRole('Student');
+      setSignedIn(true);
+      setAuthFlowRequested(false);
+      setPage('dashboard');
       setAuthError(event.detail?.message || 'Your sign-in session has expired. Sign in again to continue.');
     };
     const handleShortcut = (event) => {
@@ -201,6 +241,7 @@ function App() {
   const unreadCount = notifications.filter((item) => item.unread && !readNotifications.includes(item.title)).length;
   const alert = (text) => { setToast(text); window.setTimeout(() => setToast(''), 3000); };
   const allowedPage = (nextPage) => {
+    if (isGuestDemo) return true;
     if (['admin', 'users', 'reports'].includes(nextPage)) return role === 'Administrator';
     if (nextPage === 'instructor') return role === 'Instructor';
     return true;
@@ -224,6 +265,34 @@ function App() {
       setIsSigningIn(false);
     }
   };
+  const openSignInOptions = () => {
+    setProfileMenuOpen(false);
+    setAuthError('');
+    setIsGuestDemo(false);
+    setAccount(null);
+    setRole(null);
+    setSignedIn(false);
+    setAuthReady(false);
+    setAuthFlowRequested(true);
+  };
+  const continueAsGuest = () => {
+    setAuthFlowRequested(false);
+    setAuthReady(true);
+    setAccount(guestProfiles.Student);
+    setRole('Student');
+    setPage('dashboard');
+    setSignedIn(true);
+    setIsDemoSession(false);
+    setIsGuestDemo(true);
+    setDemoSessionActive(false);
+    setAuthError('');
+  };
+  const changeGuestPreview = (nextRole) => {
+    setRole(nextRole);
+    setAccount(guestProfiles[nextRole]);
+    setPage(nextRole === 'Instructor' ? 'instructor' : nextRole === 'Administrator' ? 'admin' : 'dashboard');
+    setProfileMenuOpen(false);
+  };
   const handleDemoSignIn = async (email, password, selectedRole) => {
     setAuthError('');
     setIsSigningIn(true);
@@ -231,6 +300,9 @@ function App() {
       const demoUser = await signInWithDemo(email, password, selectedRole);
       setAccount(demoUser);
       setRole(demoUser.role);
+      setIsGuestDemo(false);
+      setAuthFlowRequested(false);
+      setAuthReady(true);
       setPage('dashboard');
       setSignedIn(true);
       setIsDemoSession(true);
@@ -245,21 +317,23 @@ function App() {
     setAuthError('');
     setIsSigningIn(true);
     try {
-      const demoUser = await registerDemoAccount(displayName, email, password);
-      setAccount(demoUser);
-      setRole(demoUser.role);
-      setPage('dashboard');
-      setSignedIn(true);
-      setIsDemoSession(true);
+      await registerDemoAccount(displayName, email, password);
+      setAuthError('');
+      return true;
     } catch (error) {
       console.error('Demo account registration failed.', error);
       setAuthError(authErrorMessage(error));
+      return false;
     } finally {
       setIsSigningIn(false);
     }
   };
   const handleSignOut = async () => {
     setLogoutConfirm(false);
+    if (isGuestDemo) {
+      openSignInOptions();
+      return;
+    }
     if (isDemoSession) {
       try {
         await signOutFromDemo();
@@ -267,6 +341,9 @@ function App() {
         setRole(null);
         setSignedIn(false);
         setIsDemoSession(false);
+        setIsGuestDemo(false);
+        setAuthReady(false);
+        setAuthFlowRequested(true);
         setAuthError('');
       } catch (error) {
         console.error('Demo sign-out failed.', error);
@@ -283,6 +360,11 @@ function App() {
     }
   };
   const saveProfile = async (updatedProfile) => {
+    if (isGuestDemo) {
+      setAccount((current) => ({ ...current, profile: { ...current.profile, ...updatedProfile } }));
+      alert('Profile changes are simulated in this guest preview.');
+      return;
+    }
     try {
       const savedProfile = await updateCurrentUserProfile(updatedProfile);
       setAccount((current) => ({ ...current, profile: { ...current.profile, ...savedProfile.profile } }));
@@ -295,14 +377,15 @@ function App() {
   const openCourse = (id) => { setCourseId(id); setLessonIndex(0); navigate('course'); };
   const enrollCourse = (id) => {
     setEnrolledCourseIds((current) => current.includes(id) ? current : [...current, id]);
-    alert(`Enrolled in ${courses.find((course) => course.id === id)?.title || 'course'}`);
+    const title = courses.find((course) => course.id === id)?.title || 'course';
+    alert(isGuestDemo ? `${title} added to this browser's sample learning plan.` : `Enrolled in ${title}`);
   };
   const markLesson = () => {
     setDoneLessonsByCourse((current) => {
       const currentCourseLessons = current[courseId] || [];
       return currentCourseLessons.includes(lessonIndex) ? current : { ...current, [courseId]: [...currentCourseLessons, lessonIndex] };
     });
-    alert('Lesson marked as complete');
+    alert(isGuestDemo ? 'Lesson progress saved in this browser preview.' : 'Lesson marked as complete');
   };
   const downloadCertificate = (courseTitle = 'Azure AI Fundamentals') => {
     const blob = createCertificatePdf(courseTitle);
@@ -318,7 +401,9 @@ function App() {
     if (!selectedFile) return alert('Choose a file before submitting.');
     if (selectedFile.size > 25 * 1024 * 1024) return alert('Files must be 25 MB or smaller.');
     setAssignmentsList((current) => current.map((item) => item.id === assignment.id ? { ...item, status: 'Submitted', submissionComment: comment, submittedFileName: selectedFile.name } : item));
-    alert(`${assignment.title} submitted successfully`);
+    alert(isGuestDemo
+      ? `${assignment.title} submission simulated. No file was uploaded to a service.`
+      : `${assignment.title} submitted successfully`);
     navigate('assignments');
     setSelectedFile(null);
   };
@@ -331,9 +416,10 @@ function App() {
     };
     setAssessmentHistory((current) => [result, ...current]);
     setQuizSubmitted(true);
+    if (isGuestDemo) alert('Assessment result simulated and saved in this browser preview.');
     navigate('results');
   };
-  const saveQuiz = () => { alert('Your progress has been saved. You can continue later.'); navigate('assessments'); };
+  const saveQuiz = () => { alert(isGuestDemo ? 'Assessment draft saved in this browser preview.' : 'Your progress has been saved. You can continue later.'); navigate('assessments'); };
   const score = quizQuestions.reduce((total, question, index) => {
     const selected = quizAnswers[index];
     if (question.type === 'multi') return total + (JSON.stringify([...(selected || [])].sort()) === JSON.stringify([...question.answer].sort()) ? 1 : 0);
@@ -348,7 +434,9 @@ function App() {
     isSigningIn={isSigningIn}
     configurationError={getAuthConfigurationError()}
     demoAuthEnabled={demoAuthEnabled}
+    demoAuthStatus={demoAuthStatus}
     passwordResetUrl={getPasswordResetUrl()}
+    onContinueAsGuest={continueAsGuest}
     onSignIn={handleMicrosoftSignIn}
     onDemoSignIn={handleDemoSignIn}
     onDemoRegister={handleDemoRegistration}
@@ -357,7 +445,7 @@ function App() {
   return (
     <div className={`app-shell ${preferences.compactMode ? 'compact-mode' : ''}`}>
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
-        <div className="brand" aria-label="Microsoft Learning Hub"><div className="brand-mark"><BookOpen size={19} /></div><div><strong>Microsoft Learning Hub</strong><small>ORGANIZATIONAL WORKSPACE</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
+        <div className="brand" aria-label="Microsoft Learning Hub"><div className="brand-mark"><BookOpen size={19} /></div><div><strong>Microsoft Learning Hub</strong><small>{isGuestDemo ? 'GUEST DEMO PREVIEW' : isDemoSession ? 'DEMO ACCOUNT' : 'ORGANIZATIONAL WORKSPACE'}</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav">
           {navGroups.map((group) => <div className="nav-group" key={group.label}>
@@ -367,30 +455,36 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><div className="help-icon"><Sparkles size={17} /></div><strong>Keep growing</strong><p>Your next skill is one lesson away.</p><button onClick={() => navigate('catalog')}>Explore courses <ArrowRight size={14} /></button></div>
-          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{role} · {isDemoSession ? 'Demo account' : 'Organizational account'}</small></div><MoreHorizontal size={19} /></button>
+          <button className="profile-mini profile-mini-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-label="Open profile and account menu"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div className="profile-info"><strong>{profile.displayName}</strong><small>{isGuestDemo ? `${role} preview · Guest` : `${role} · ${isDemoSession ? 'Demo account' : 'Organizational account'}`}</small></div><MoreHorizontal size={19} /></button>
         </div>
       </aside>
       {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
       <main className="main-area">
         <header className="topbar">
           <button className="icon-btn menu-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
-          <div className="breadcrumb"><span>Learning Hub</span><ChevronRight size={14} /><strong>{pageTitle(page)}</strong></div>
+          <div className="breadcrumb"><span>Learning Hub</span><ChevronRight size={14} /><strong>{pageTitle(page)}</strong>{isGuestDemo && <span className="guest-mode-badge">GUEST DEMO</span>}</div>
           <div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search courses" placeholder="Search anything..." value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setCourseSearch(event.target.value); if (event.target.value) navigate('catalog'); }} /><kbd>Ctrl K</kbd></label><button className="icon-btn notification-btn" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} onClick={() => navigate('notifications')}><Bell size={19} />{unreadCount > 0 && <i />}</button><button className="top-avatar top-avatar-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-label="Open account menu">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div>
         </header>
-        <div className="page-content">{renderPage()}</div>
-        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> {isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
+        <div className="page-content">
+          {isGuestDemo && <div className="role-banner guest-preview-banner"><ShieldCheck size={17} /><span><b>Guest demo preview.</b> Fictional sample data only; learning actions are simulated locally and do not grant protected API access.</span></div>}
+          {renderPage()}
+        </div>
+        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> {isGuestDemo ? 'Guest preview · simulated sample data' : isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
       </main>
       {profileMenuOpen && <>
         <button className="menu-dismiss" onClick={() => setProfileMenuOpen(false)} aria-label="Close account menu" />
         <section className="account-menu" aria-label="Profile and account menu">
-          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.email}</span><small>{role} · {isDemoSession ? 'Demo account' : 'Microsoft Entra ID'}</small></div></div>
+          <div className="account-menu-header"><div className="avatar">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><b>{profile.displayName}</b><span>{account?.email}</span><small>{isGuestDemo ? `${role} preview · no account required` : `${role} · ${isDemoSession ? 'Demo account' : 'Microsoft Entra ID'}`}</small></div></div>
+          {isGuestDemo && <div className="role-switcher"><label htmlFor="guest-role-preview">Guest role preview</label><select id="guest-role-preview" value={role} onChange={(event) => changeGuestPreview(event.target.value)}><option value="Student">Guest / Student Preview</option><option value="Instructor">Instructor Preview</option><option value="Administrator">Admin Preview</option></select><small>Preview roles only change sample UI. They grant no API or administrative access.</small></div>}
           <div className="account-menu-items">
             {['My Profile', 'Account Settings', 'Notification Preferences', 'Help and Support', 'About Learning Hub'].map((label, index) => {
               const Icon = [UserRound, Settings, Bell, LifeBuoy, CircleHelp][index];
               return <button key={label} onClick={() => navigate(pageMap[label])}><Icon size={16} />{label}</button>;
             })}
           </div>
-          <button className="account-signout" onClick={() => { setProfileMenuOpen(false); setLogoutConfirm(true); }}><LogOut size={16} /> Sign out</button>
+          {isGuestDemo
+            ? <button className="account-signout" onClick={openSignInOptions}><UserCog size={16} /> Sign in with an account</button>
+            : <button className="account-signout" onClick={() => { setProfileMenuOpen(false); setLogoutConfirm(true); }}><LogOut size={16} /> Sign out</button>}
         </section>
       </>}
       {logoutConfirm && <div className="modal-backdrop" role="presentation"><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div className="modal-icon"><LogOut size={19} /></div><h2 id="logout-title">Sign out of Learning Hub?</h2><p>{isDemoSession ? 'Your temporary demo session will be ended.' : 'You will be redirected to Microsoft Entra ID. Your sign-in session is managed by your organization.'}</p><div className="modal-actions"><Button variant="secondary" onClick={() => setLogoutConfirm(false)}>Cancel</Button><Button onClick={handleSignOut}>Sign out</Button></div></section></div>}
@@ -400,7 +494,7 @@ function App() {
 
   function renderPage() {
     switch (page) {
-      case 'dashboard': return <Dashboard onNavigate={navigate} onCourse={openCourse} role={role} displayName={profile.displayName} />;
+      case 'dashboard': return <Dashboard onNavigate={navigate} onCourse={openCourse} role={role} displayName={profile.displayName} isGuestDemo={isGuestDemo} />;
       case 'catalog': return <Catalog courses={filteredCourses} search={courseSearch} setSearch={setCourseSearch} category={category} setCategory={setCategory} level={level} setLevel={setLevel} status={statusFilter} setStatus={setStatusFilter} onCourse={openCourse} alert={alert} onEnroll={enrollCourse} />;
       case 'course': return <CoursePage course={activeCourse} progress={progress} lessonsDone={doneLessons} lessonIndex={lessonIndex} setLessonIndex={setLessonIndex} onMark={markLesson} onEnroll={() => enrollCourse(activeCourse.id)} onBack={() => navigate('catalog')} />;
       case 'learning': return <MyLearning courses={allCourses} onCourse={openCourse} />;
@@ -418,15 +512,15 @@ function App() {
         onRead={(title) => setReadNotifications((current) => current.includes(title) ? current : [...current, title])}
         onSettings={() => navigate('notification-settings')}
       />;
-      case 'profile': return <ProfilePage profile={profile} account={account} role={role} isDemoSession={isDemoSession} onSave={saveProfile} />;
-      case 'account-settings': return <AccountSettings account={account} role={role} isDemoSession={isDemoSession} onSignOut={() => setLogoutConfirm(true)} />;
+      case 'profile': return <ProfilePage profile={profile} account={account} role={role} isDemoSession={isDemoSession || isGuestDemo} onSave={saveProfile} />;
+      case 'account-settings': return <AccountSettings account={account} role={role} isDemoSession={isDemoSession || isGuestDemo} onSignOut={() => isGuestDemo ? openSignInOptions() : setLogoutConfirm(true)} />;
       case 'notification-settings': return <NotificationSettings preferences={preferences} onChange={updatePreference} />;
       case 'help': return <HelpPage />;
       case 'about': return <AboutPage />;
       case 'access-denied': return <AccessDenied onBack={() => navigate('dashboard')} />;
       case 'instructor': return <Instructor alert={alert} />;
       case 'admin': return <><Admin onNavigate={navigate} /><BackgroundJobs alert={alert} /></>;
-      case 'users': return <UsersPage />;
+      case 'users': return <UsersPage isGuestDemo={isGuestDemo} />;
       case 'reports': return <Reports date={filterDate} setDate={setFilterDate} />;
       default: return <Dashboard onNavigate={navigate} onCourse={openCourse} role={role} displayName={profile.displayName} />;
     }
@@ -446,8 +540,8 @@ function pageTitle(page) {
 }
 
 function Login({
-  email, setEmail, error, isSigningIn, configurationError, demoAuthEnabled,
-  passwordResetUrl, onSignIn, onDemoSignIn, onDemoRegister,
+  email, setEmail, error, isSigningIn, configurationError, demoAuthEnabled, demoAuthStatus,
+  passwordResetUrl, onSignIn, onDemoSignIn, onDemoRegister, onContinueAsGuest,
 }) {
   const [mode, setMode] = useState(demoLoginEnabledByBuild ? 'demo' : 'organization');
   const [demoAction, setDemoAction] = useState('login');
@@ -456,6 +550,7 @@ function Login({
   const [demoNameError, setDemoNameError] = useState('');
   const [demoEmail, setDemoEmail] = useState('');
   const [demoPassword, setDemoPassword] = useState('');
+  const [demoNotice, setDemoNotice] = useState('');
   const [demoRole, setDemoRole] = useState('Student');
   const [demoEmailError, setDemoEmailError] = useState('');
   const [demoPasswordError, setDemoPasswordError] = useState('');
@@ -471,7 +566,7 @@ function Login({
       return '';
     }
   })();
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (mode === 'organization') {
       const input = emailInput.current;
@@ -513,7 +608,12 @@ function Login({
     const password = demoPassword;
     setDemoPassword('');
     if (demoAction === 'register') {
-      onDemoRegister(demoName.trim(), demoEmail.trim(), password);
+      if (await onDemoRegister(demoName.trim(), demoEmail.trim(), password)) {
+        setDemoAction('login');
+        setDemoName('');
+        setDemoPasswordError('');
+        setDemoNotice('Your Student account was created. Sign in with your email and password.');
+      }
     } else {
       onDemoSignIn(demoEmail.trim(), password, demoRole);
     }
@@ -538,7 +638,8 @@ function Login({
             <button type="button" role="tab" aria-selected={mode === 'organization'} className={mode === 'organization' ? 'selected' : ''} onClick={() => { setMode('organization'); setEmailError(''); }}>Organization</button>
             <button type="button" role="tab" aria-selected={mode === 'demo'} className={`${mode === 'demo' ? 'selected' : ''} ${!demoAuthEnabled ? 'unavailable' : ''}`} onClick={() => { if (demoAuthEnabled) { setMode('demo'); setDemoAction('login'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); } }} disabled={!demoAuthEnabled}>Demo Login</button>
           </div>
-          {!demoAuthEnabled && <p className="demo-disabled-note">Demo sign-in is disabled or not configured by your administrator.</p>}
+          {demoAuthStatus === 'disabled' && <p className="demo-disabled-note">Demo sign-in is disabled by the Learning Hub API administrator.</p>}
+          {demoAuthStatus === 'unavailable' && <p className="demo-disabled-note">The Learning Hub API could not confirm demo sign-in availability.</p>}
           {mode === 'organization' ? <>
             <p className="login-subtitle">Sign in securely with your organization account.</p>
             <label className="field-label" htmlFor="login-email">Organizational email address</label>
@@ -548,8 +649,8 @@ function Login({
           </> : <>
             <p className="login-subtitle">{demoAction === 'register' ? 'Create a demo Student account with any personal email address.' : 'Use a demo account to preview a role-specific workspace.'}</p>
             <div className="login-mode-switch demo-action-switch" role="tablist" aria-label="Demo account action">
-              <button type="button" role="tab" aria-selected={demoAction === 'login'} className={demoAction === 'login' ? 'selected' : ''} onClick={() => { setDemoAction('login'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); }}>Sign in</button>
-              <button type="button" role="tab" aria-selected={demoAction === 'register'} className={demoAction === 'register' ? 'selected' : ''} onClick={() => { setDemoAction('register'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); }}>Create account</button>
+              <button type="button" role="tab" aria-selected={demoAction === 'login'} className={demoAction === 'login' ? 'selected' : ''} onClick={() => { setDemoAction('login'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); setDemoNotice(''); }}>Sign in</button>
+              <button type="button" role="tab" aria-selected={demoAction === 'register'} className={demoAction === 'register' ? 'selected' : ''} onClick={() => { setDemoAction('register'); setDemoNameError(''); setDemoEmailError(''); setDemoPasswordError(''); setDemoNotice(''); }}>Create account</button>
             </div>
             {demoAction === 'register' ? <>
               <label className="field-label" htmlFor="demo-name">Name</label>
@@ -571,6 +672,7 @@ function Login({
             {demoPasswordError && <p className="field-error" id="demo-password-error" role="alert">{demoPasswordError}</p>}
             <p className="identity-note"><ShieldCheck size={15} /> {demoAction === 'register' ? 'New demo accounts receive Student access. Use an account password you do not use elsewhere.' : 'Demo access is temporary and uses sample portal data.'}</p>
           </>}
+          {demoNotice && <div className="login-success" role="status">{demoNotice}</div>}
           {error && error !== configurationError && <div className="login-error" role="alert" aria-live="assertive">{error}</div>}
           <button className="button button-primary login-submit" type="submit" disabled={isSigningIn || (mode === 'organization' && Boolean(configurationError))}>
             {isSigningIn ? <><span className="login-spinner" /> {mode === 'organization' ? 'Connecting to Microsoft…' : demoAction === 'register' ? 'Creating account…' : 'Signing in…'}</> : <>{mode === 'organization' ? 'Sign in with organizational account' : demoAction === 'register' ? 'Create demo account' : 'Sign in to demo workspace'} <ArrowRight size={17} /></>}
@@ -580,7 +682,8 @@ function Login({
               ? <a className="button button-secondary recovery-provider-link" href={resetDestination} target="_blank" rel="noopener noreferrer">Forgot password? Continue to your organization’s reset service</a>
               : <p className="recovery-note">Password recovery is managed by your organization. Contact your administrator; no recovery service is configured here.</p>}
             {configurationError && <div className="login-error" role="alert">{configurationError}</div>}
-          </> : <p className="recovery-note">{demoAuthEnabled ? 'Demo passwords are hashed and checked by the Learning Hub API. Personal-email demo accounts are not connected to Microsoft Entra ID.' : 'Demo sign-in is disabled by the Learning Hub API.'}</p>}
+          </> : <p className="recovery-note">{demoAuthEnabled ? 'Demo passwords are hashed and checked by the Learning Hub API. Personal-email demo accounts are not connected to Microsoft Entra ID.' : demoAuthStatus === 'disabled' ? 'Demo sign-in is disabled by the Learning Hub API.' : 'Demo sign-in cannot be used until the Learning Hub API is available.'}</p>}
+          <button type="button" className="button button-secondary recovery-provider-link" onClick={onContinueAsGuest}>Continue without signing in as Guest</button>
           <div className="divider"><span>{mode === 'organization' ? 'organization-managed credentials' : 'temporary preview access'}</span></div>
           <div className="login-terms">Terms: pending configuration <span>·</span> Privacy statement: pending configuration</div>
         </form>
@@ -621,11 +724,11 @@ function CourseCard({ course, onCourse, alert }) {
   return <article className="course-card"><CourseArt course={course} /><div className="course-card-body"><div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span></div><h3>{course.title}</h3><div className="course-code">{course.code}</div><p>{course.description}</p><div className="course-details"><span><Clock3 size={14} />{course.duration}</span><span><Users size={14} />{course.instructor}</span></div>{course.enrolled ? <div className="course-progress"><div><span>Your progress</span><b>{course.progress}%</b></div><ProgressBar value={course.progress} /></div> : <div className="course-progress course-open"><span>Ready when you are</span></div>}<div className="course-card-actions">{course.enrolled ? <Button variant="secondary" onClick={() => onCourse(course.id)}>Continue learning <ArrowRight size={15} /></Button> : <Button onClick={() => { onCourse(course.id); alert(`Previewing ${course.title}`); }}>View course <ArrowRight size={15} /></Button>}</div></div></article>;
 }
 
-function Dashboard({ onNavigate, onCourse, role, displayName }) {
+function Dashboard({ onNavigate, onCourse, role, displayName, isGuestDemo }) {
   const enrolled = courses.filter((course) => course.enrolled && course.progress > 0);
   const firstName = displayName.split(' ')[0] || 'Learner';
-  return <><PageHeader eyebrow={`${role.toUpperCase()} WORKSPACE · THURSDAY, NOVEMBER 26`} title={`Good morning, ${firstName}!`} description="Ready to make today a little more knowledgeable?" action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
-    {role !== 'Student' && <div className="role-banner"><ShieldCheck size={17} /><span><b>{role} access assigned by Learning Hub.</b> Page access is restricted by your application role.</span></div>}
+  return <><PageHeader eyebrow={`${role.toUpperCase()} ${isGuestDemo ? 'PREVIEW' : 'WORKSPACE'} · SAMPLE DATA`} title={`Good morning, ${firstName}!`} description={isGuestDemo ? 'Explore the Learning Hub using a fictional guest profile. Your activity stays in this browser.' : 'Ready to make today a little more knowledgeable?'} action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
+    {!isGuestDemo && role !== 'Student' && <div className="role-banner"><ShieldCheck size={17} /><span><b>{role} access assigned by Learning Hub.</b> Page access is restricted by your application role.</span></div>}
     <div className="stats-grid dashboard-stats"><StatCard icon={BookOpen} label="Enrolled courses" value="4" trend="2" /><StatCard icon={Play} label="In progress" value="2" color="purple" trend="12%" /><StatCard icon={CheckCircle2} label="Completed" value="1" color="green" footnote="Keep the momentum going" /><StatCard icon={FileText} label="Pending assignments" value="2" color="orange" footnote="Next due Nov 28" /><StatCard icon={CalendarDays} label="Upcoming assessments" value="1" color="purple" footnote="Next Nov 27" /><StatCard icon={Award} label="Certifications earned" value="1" color="green" footnote="Azure AI Fundamentals" /></div>
     <div className="dashboard-grid"><section className="panel progress-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR JOURNEY</div><h2>My learning progress</h2></div><button className="link-button" onClick={() => onNavigate('learning')}>View all <ArrowRight size={15} /></button></div><div className="journey-progress"><div className="progress-ring"><div><b>42%</b><small>overall</small></div></div><div className="journey-copy"><strong>You're building great habits.</strong><p>You've completed <b>1 of 4</b> courses. Keep it up!</p><div className="mini-legend"><span><i className="legend-blue" /> In progress <b>2</b></span><span><i className="legend-green" /> Completed <b>1</b></span><span><i className="legend-grey" /> Not started <b>1</b></span></div></div></div><div className="course-progress-list">{enrolled.slice(0, 3).map((course) => <div className="progress-course-row" key={course.id}><div className={`tiny-course-icon art-${course.color}`}>{course.icon}</div><div className="progress-course-info"><div><b>{course.title}</b><span>{course.progress}%</span></div><ProgressBar value={course.progress} /></div><button className="icon-btn" onClick={() => onCourse(course.id)} aria-label={`Continue ${course.title}`}><ArrowRight size={16} /></button></div>)}</div></section>
       <section className="panel deadline-panel"><div className="panel-heading"><div><div className="eyebrow">STAY ON TRACK</div><h2>Upcoming deadlines</h2></div><button className="icon-btn" onClick={() => onNavigate('assignments')} aria-label="More deadlines"><MoreHorizontal size={19} /></button></div><div className="deadline-highlight"><div className="deadline-date"><b>28</b><span>NOV</span></div><div><span className="deadline-type">ASSIGNMENT</span><h3>Cloud architecture diagram</h3><p>Azure Fundamentals · Due in 2 days</p></div></div><div className="deadline-item"><div className="deadline-bullet purple-bullet" /><div><b>Azure Fundamentals assessment</b><span>Nov 27 · 10:00 AM</span></div><span className="due-pill">Tomorrow</span></div><div className="deadline-item"><div className="deadline-bullet green-bullet" /><div><b>Identity & access review</b><span>Azure Administrator · Nov 30</span></div></div><button className="deadline-footer" onClick={() => onNavigate('assignments')}>See all deadlines <ArrowRight size={14} /></button></section>
@@ -1016,15 +1119,27 @@ function BackgroundJobs({ alert }) {
   ];
   return <section className="panel jobs-panel"><div className="panel-heading"><div><div className="eyebrow">AUTOMATION & OPERATIONS</div><h2>Background job queue</h2><p>Demo orchestration for grading, certificate generation, reminders, and reporting.</p></div><span className="job-health"><i /> All systems operational</span></div><div className="job-grid">{jobs.map((job) => { const Icon = job.icon; const isRunning = runningJob === job.title; return <article className="job-card" key={job.title}><div className="job-card-top"><div className="job-icon"><Icon size={17} /></div><span className={`job-status ${isRunning ? 'job-running' : ''}`}><i />{isRunning ? 'Running' : job.status}</span></div><h3>{job.title}</h3><p>{job.detail}</p><div className="job-card-bottom"><span>{job.frequency}</span><button disabled={isRunning} onClick={() => { setRunningJob(job.title); alert(`${job.title} started in demo mode.`); window.setTimeout(() => setRunningJob(''), 1600); }}>{isRunning ? 'Running…' : 'Run now'} <ArrowRight size={13} /></button></div></article>; })}</div></section>;
 }
-function UsersPage() {
-  const [users, setUsers] = useState([]);
+function UsersPage({ isGuestDemo }) {
+  const [users, setUsers] = useState(() => isGuestDemo ? demoUsers : []);
   const [loading, setLoading] = useState(true);
   const [savingUserId, setSavingUserId] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [edits, setEdits] = useState({});
   const loadUsers = async () => {
     setLoading(true);
     setError('');
+    setNotice('');
+    if (isGuestDemo) {
+      const sampleUsers = demoUsers.map((user) => ({ ...user }));
+      setUsers(sampleUsers);
+      setEdits(Object.fromEntries(sampleUsers.map((user) => [user.userId, {
+        role: user.role,
+        status: user.status,
+      }])));
+      setLoading(false);
+      return;
+    }
     try {
       const currentUsers = await getManagedUsers();
       setUsers(currentUsers);
@@ -1039,7 +1154,7 @@ function UsersPage() {
       setLoading(false);
     }
   };
-  useEffect(() => { loadUsers(); }, []);
+  useEffect(() => { loadUsers(); }, [isGuestDemo]);
   const saveUser = async (user) => {
     const change = edits[user.userId];
     if (!change?.role) {
@@ -1052,6 +1167,15 @@ function UsersPage() {
     }
     setSavingUserId(user.userId);
     setError('');
+    setNotice('');
+    if (isGuestDemo) {
+      setUsers((current) => current.map((item) => item.userId === user.userId
+        ? { ...item, role: change.role, status: change.status }
+        : item));
+      setNotice('Sample access changes are saved in this local guest preview only.');
+      setSavingUserId('');
+      return;
+    }
     try {
       const updated = await updateManagedUser(user.userId, change);
       setUsers((current) => current.map((item) => item.userId === updated.userId ? updated : item));
@@ -1063,10 +1187,11 @@ function UsersPage() {
     }
   };
   return <>
-    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description="Review access requests and manage application roles." action={<Button variant="secondary" icon={Activity} onClick={loadUsers} disabled={loading}>Refresh users</Button>} />
+    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description={isGuestDemo ? 'Explore fictional sample profiles and locally simulated role changes.' : 'Review access requests and manage application roles.'} action={<Button variant="secondary" icon={Activity} onClick={loadUsers} disabled={loading}>Refresh users</Button>} />
     {error && <div className="login-error" role="alert">{error}</div>}
+    {notice && <div className="login-success" role="status">{notice}</div>}
     <section className="panel users-panel">
-      <div className="panel-heading"><div><div className="eyebrow">DIRECTORY · SERVER MANAGED</div><h2>People <span className="count-badge">{users.length}</span></h2></div></div>
+      <div className="panel-heading"><div><div className="eyebrow">{isGuestDemo ? 'FICTIONAL SAMPLE DIRECTORY · LOCAL ONLY' : 'DIRECTORY · SERVER MANAGED'}</div><h2>People <span className="count-badge">{users.length}</span></h2></div></div>
       {loading ? <div className="auth-loading" role="status"><span className="login-spinner" /> Loading users…</div>
         : error && users.length === 0 ? <div className="empty-state"><h3>User directory unavailable</h3><p>Verify administrator access and API configuration, then retry.</p></div>
           : users.length === 0 ? <div className="empty-state"><h3>No user accounts found</h3><p>Users appear here after they sign in and request Learning Hub access.</p></div>

@@ -58,6 +58,7 @@ a { color: inherit; }
 .topbar { height: 68px; position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 0 38px; border-bottom: 1px solid #ebeff3; background: rgba(255,255,255,.94); backdrop-filter: blur(12px); }
 .breadcrumb { display: flex; align-items: center; gap: 9px; color: #98a2ae; font-size: 11px; }
 .breadcrumb strong { color: #394659; font-weight: 600; }
+.guest-mode-badge { padding: 4px 7px; border: 1px solid #dce8f8; border-radius: 999px; color: #3768a8; background: #f0f6ff; font-size: 8px; font-weight: 700; letter-spacing: .5px; }
 .topbar-actions { display: flex; align-items: center; gap: 14px; }
 .global-search, .catalog-search, .table-search { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border: 1px solid #e8ecf1; border-radius: 7px; color: #8c97a5; background: #fafbfd; }
 .global-search input, .catalog-search input, .table-search input { width: 145px; border: 0; outline: 0; color: #344154; background: transparent; font-size: 10px; }
@@ -955,6 +956,7 @@ a { color: inherit; }
 .access-denied-panel .settings-panel-icon { margin-right: auto; margin-left: auto; }
 .access-denied-panel p { max-width: 430px; margin: 7px auto 16px; }
 .login-error { margin: 12px 0; padding: 10px; border: 1px solid #f0d7d2; border-radius: 6px; color: #984b3e; background: #fff8f6; font-size: 9px; line-height: 1.5; }
+.login-success { margin: 12px 0; padding: 10px; border: 1px solid #d5ead9; border-radius: 6px; color: #28643a; background: #f3fbf5; font-size: 9px; line-height: 1.5; }
 .input-wrap > svg { flex: 0 0 auto; color: #8c97a5; }
 .input-wrap > input { min-width: 0; flex: 1; }
 .reset-back { margin-top: 10px; }

@@ -3,6 +3,13 @@ import { getApiAccessToken } from './auth.js';
 const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const applicationRoles = new Set(['Student', 'Instructor', 'Administrator']);
 let demoSessionActive = false;
+const demoAuthPaths = {
+  config: 'api/demo-auth/config',
+  login: 'api/demo-auth/login',
+  register: 'api/demo-auth/register',
+  session: 'api/demo-auth/session',
+  logout: 'api/demo-auth/logout',
+};
 
 export class LearningApiError extends Error {
   constructor(message, status, cause, code) {
@@ -88,13 +95,15 @@ async function demoAuthRequest(path, options = {}) {
   if (!baseUrl) {
     throw new LearningApiError('Demo sign-in requires VITE_API_BASE_URL to point to the Learning Hub API.', 503);
   }
+  const endpoint = demoAuthPaths[path];
+  if (!endpoint) throw new Error('Unknown demo authentication operation.');
   const headers = new Headers(options.headers || {});
   headers.set('Accept', 'application/json');
   if (options.body) headers.set('Content-Type', 'application/json');
   const apiBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   let response;
   try {
-    response = await fetch(new URL(`api/demo-auth/${path}`, apiBase), {
+    response = await fetch(new URL(endpoint, apiBase), {
       ...options,
       headers,
       credentials: 'include',
@@ -117,7 +126,9 @@ function isDemoUser(user) {
 }
 
 export async function getDemoAuthConfiguration() {
-  if (!baseUrl) return { enabled: false };
+  if (!baseUrl) {
+    throw new LearningApiError('Demo sign-in requires VITE_API_BASE_URL to point to the Learning Hub API.', 503);
+  }
   const result = await demoAuthRequest('config', { method: 'GET' });
   if (!result || typeof result.enabled !== 'boolean') {
     throw new LearningApiError('The Learning Hub API returned invalid demo-auth configuration.', 502);
@@ -161,7 +172,6 @@ export async function registerDemoAccount(displayName, email, password) {
   if (!isDemoUser(result?.user) || result.user.role !== 'Student') {
     throw new LearningApiError('The Learning Hub API returned an invalid demo account.', 502);
   }
-  demoSessionActive = true;
   return result.user;
 }
 

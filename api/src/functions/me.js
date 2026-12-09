@@ -11,22 +11,38 @@ app.http('meOptions', {
   handler: async (request) => optionsResponse(request),
 });
 
+app.http('getAuthMeOptions', {
+  methods: ['OPTIONS'],
+  authLevel: 'anonymous',
+  route: 'auth/me',
+  handler: async (request) => optionsResponse(request),
+});
+
+async function handleGetMe(request, context) {
+  try {
+    const principal = await authenticateRequest(request);
+    if (principal.authType === 'demo') {
+      return jsonResponse(request, 200, serializeDemoUser(principal));
+    }
+    const user = await requireActiveUser(principal);
+    return jsonResponse(request, 200, serializeUser(user));
+  } catch (error) {
+    return errorResponse(request, error, context);
+  }
+}
+
 app.http('getMe', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'me',
-  handler: async (request, context) => {
-    try {
-      const principal = await authenticateRequest(request);
-      if (principal.authType === 'demo') {
-        return jsonResponse(request, 200, serializeDemoUser(principal));
-      }
-      const user = await requireActiveUser(principal);
-      return jsonResponse(request, 200, serializeUser(user));
-    } catch (error) {
-      return errorResponse(request, error, context);
-    }
-  },
+  handler: handleGetMe,
+});
+
+app.http('getAuthMe', {
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  route: 'auth/me',
+  handler: handleGetMe,
 });
 
 app.http('patchMeProfileOptions', {

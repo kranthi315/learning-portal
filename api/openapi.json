@@ -1,0 +1,947 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Microsoft Learning Hub API",
+    "version": "1.0.0",
+    "description": "OpenAPI description of the HTTP routes implemented by the Learning Hub Azure Functions API. Organization endpoints accept Microsoft Entra bearer tokens; demo endpoints use an HTTP-only signed session cookie. Demo authentication must be explicitly enabled by an administrator and remains disabled in production unless production enablement and a strong server-side signing secret are configured. The /auth paths are the current route names; legacy demo-auth and /me paths remain available."
+  },
+  "servers": [
+    {
+      "url": "https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net/api",
+      "description": "Configured production Function App base path"
+    },
+    {
+      "url": "http://localhost:7071/api",
+      "description": "Local Azure Functions Core Tools"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Demo authentication"
+    },
+    {
+      "name": "Identity"
+    },
+    {
+      "name": "Administration"
+    }
+  ],
+  "paths": {
+    "/demo-auth/config": {
+      "get": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "getDemoAuthConfiguration",
+        "summary": "Check whether demo authentication is enabled",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Demo authentication availability. This endpoint does not expose signing secrets or account data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "enabled": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/demo-auth/login": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "loginWithDemoAccount",
+        "summary": "Sign in with a pre-provisioned demo account",
+        "description": "The optional role is checked against the role stored by the API; it cannot elevate privileges. Requires an allowed browser Origin. On success, sets the signed HTTP-only demo session cookie.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoLoginRequest"
+              },
+              "example": {
+                "email": "student@learninghub.demo",
+                "password": "example-password",
+                "role": "Student"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credentials accepted; establishes a demo session.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/DemoSessionCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/demo-auth/register": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "registerDemoStudent",
+        "summary": "Create a demo Student account with a personal email",
+        "description": "Creates an account with the Student role on the server and hashes its password with bcrypt. Password must be at least 12 characters and no more than 72 UTF-8 bytes. Email ownership is not verified. Requires an allowed browser Origin. On success, sets the signed HTTP-only demo session cookie.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoRegistrationRequest"
+              },
+              "example": {
+                "displayName": "Personal Learner",
+                "email": "learner@example.com",
+                "password": "a unique demo password"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Student account created. Sign in separately to start a session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/demo-auth/session": {
+      "get": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "getDemoSession",
+        "summary": "Restore the current demo session",
+        "security": [
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active demo session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/demo-auth/logout": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "logoutDemoSession",
+        "summary": "End the current demo session",
+        "description": "Requires an allowed browser Origin and expires the demo session cookie.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Session cookie cleared.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/ExpiredDemoSessionCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "signedOut"
+                  ],
+                  "properties": {
+                    "signedOut": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "tags": [
+          "Identity"
+        ],
+        "operationId": "getCurrentUser",
+        "summary": "Get the current active user",
+        "description": "Accepts a valid Microsoft Entra bearer token or an active demo session cookie. Entra identities without an approved active Learning Hub role are rejected.",
+        "security": [
+          {
+            "entraBearer": []
+          },
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current active account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/me/profile": {
+      "patch": {
+        "tags": [
+          "Identity"
+        ],
+        "operationId": "updateCurrentUserProfile",
+        "summary": "Update the current Entra user's profile",
+        "description": "Demo sessions are explicitly denied because demo profile edits are not persisted.",
+        "security": [
+          {
+            "entraBearer": []
+          },
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated user profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "listUsers",
+        "summary": "List users for the current administrator's tenant or demo directory",
+        "description": "Requires the server-resolved Administrator role. Returns at most 500 Entra users for the caller's tenant, or the demo directory for a demo Administrator.",
+        "security": [
+          {
+            "entraBearer": []
+          },
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User directory.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ManagedUser"
+                  },
+                  "maxItems": 500
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/admin/users/{userId}": {
+      "patch": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "updateManagedUser",
+        "summary": "Change a user's role and status",
+        "description": "Requires the server-resolved Administrator role. Changes are audited. Administrators cannot remove their own active administrator access.",
+        "security": [
+          {
+            "entraBearer": []
+          },
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "User identifier returned by GET /admin/users.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedUserUpdate"
+              },
+              "example": {
+                "role": "Student",
+                "status": "Active"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/auth/demo/login": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "loginWithDemoAccountAuthPath",
+        "summary": "Sign in with a pre-provisioned demo account",
+        "description": "Alias for POST /demo-auth/login. Uses the same server-side role checks and HTTP-only signed cookie.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credentials accepted; establishes a demo session.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/DemoSessionCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/auth/demo/register": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "registerDemoStudentAuthPath",
+        "summary": "Create a demo Student account with a personal email",
+        "description": "Alias for POST /demo-auth/register. The server always assigns Student and hashes the password with bcrypt.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoRegistrationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Student account created. Sign in separately to start a session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Identity"
+        ],
+        "operationId": "getCurrentUserAuthPath",
+        "summary": "Get the current active user",
+        "description": "Alias for GET /me. Accepts a valid Microsoft Entra bearer token or active demo session cookie.",
+        "security": [
+          {
+            "entraBearer": []
+          },
+          {
+            "demoSessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current active account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Demo authentication"
+        ],
+        "operationId": "logoutDemoSessionAuthPath",
+        "summary": "End the current demo session",
+        "description": "Alias for POST /demo-auth/logout. Expires the HTTP-only demo cookie; Entra logout is handled by the Microsoft client.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Session cookie cleared.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/ExpiredDemoSessionCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "signedOut"
+                  ],
+                  "properties": {
+                    "signedOut": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "entraBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Microsoft Entra access token accepted by the Learning Hub API."
+      },
+      "demoSessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "learning_hub_demo_session",
+        "description": "HTTP-only signed demo session cookie set by successful demo login or registration. Expires after one hour."
+      }
+    },
+    "headers": {
+      "DemoSessionCookie": {
+        "description": "Signed, HTTP-only demo session cookie. In cross-site production deployments it uses Secure and SameSite=None.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ExpiredDemoSessionCookie": {
+        "description": "Expired demo session cookie.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": [
+          "Student",
+          "Instructor",
+          "Administrator"
+        ]
+      },
+      "UserStatus": {
+        "type": "string",
+        "enum": [
+          "Pending",
+          "Active",
+          "Disabled"
+        ]
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "userId",
+          "email",
+          "displayName",
+          "role",
+          "status",
+          "profile"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          },
+          "profile": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "ManagedUser": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/User"
+          }
+        ]
+      },
+      "UserEnvelope": {
+        "type": "object",
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "DemoLoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 320
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Optional role assertion. Must match the role stored for the account; it is not used to grant access."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DemoRegistrationRequest": {
+        "type": "object",
+        "required": [
+          "displayName",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 320
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 72,
+            "description": "Maximum length is 72 UTF-8 bytes for bcrypt."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProfileUpdate": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "designation": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "employeeId": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "manager": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManagedUserUpdate": {
+        "type": "object",
+        "required": [
+          "role",
+          "status"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Active",
+              "Disabled"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request body or one of its fields is invalid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid credentials, or an expired session.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The account is disabled, pending, not authorized for the operation, demo auth is disabled, or the browser origin is not allowed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The requested user was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "A demo account with the email already exists.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Demo auth configuration or a required backend service is unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "The API encountered an unexpected backend error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      }
+    }
+  }
+}

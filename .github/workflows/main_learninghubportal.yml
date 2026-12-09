@@ -84,12 +84,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          secret_count="$(az functionapp config appsettings list \
+          demo_secret="$(az functionapp config appsettings list \
             --name "$FUNCTION_APP_NAME" \
             --resource-group "$RESOURCE_GROUP" \
-            --query "[?name=='DEMO_AUTH_TOKEN_SECRET' && value!=''] | length(@)" \
+            --query "[?name=='DEMO_AUTH_TOKEN_SECRET'].value | [0]" \
             --output tsv)"
-          if [[ "$secret_count" == "0" ]]; then
+          if [[ "$demo_secret" == "None" ]]; then
+            demo_secret=""
+          fi
+          if [[ "${#demo_secret}" -lt 32 ]]; then
             demo_secret="$(openssl rand -base64 48 | tr -d '\n')"
             az functionapp config appsettings set \
               --name "$FUNCTION_APP_NAME" \
@@ -147,3 +150,41 @@ jobs:
           slot-name: 'Production'
           package: function-app
           remote-build: true
+
+      - name: Verify demo authentication is enabled
+        shell: bash
+        env:
+          API_BASE_URL: https://learninghubportal-g0atf2bmfnagb8fe.westeurope-01.azurewebsites.net
+          SPA_ORIGIN: https://my-webapp-dcb92885-avbxg6beb2apb4dv.westeurope-01.azurewebsites.net
+        run: |
+          set -euo pipefail
+          for attempt in {1..18}; do
+            response="$(curl --silent --show-error --fail \
+              --connect-timeout 10 --max-time 20 \
+              "$API_BASE_URL/api/demo-auth/config" || true)"
+            if [[ "$(printf '%s' "$response" | jq -r '.enabled // false' 2>/dev/null || true)" == "true" ]]; then
+              cors_headers="$(curl --silent --show-error --fail \
+                --connect-timeout 10 --max-time 20 \
+                --dump-header - --output /dev/null \
+                --request OPTIONS \
+                --header "Origin: $SPA_ORIGIN" \
+                --header 'Access-Control-Request-Method: POST' \
+                "$API_BASE_URL/api/auth/demo/register")"
+              if ! printf '%s' "$cors_headers" | grep --fixed-strings --ignore-case \
+                "Access-Control-Allow-Origin: $SPA_ORIGIN" >/dev/null; then
+                echo "The API does not allow the deployed portal origin."
+                exit 1
+              fi
+              if ! printf '%s' "$cors_headers" | grep --fixed-strings --ignore-case \
+                'Access-Control-Allow-Credentials: true' >/dev/null; then
+                echo "The API does not allow credentialed browser requests."
+                exit 1
+              fi
+              echo "Demo authentication is enabled on the deployed Function App."
+              exit 0
+            fi
+            echo "Waiting for deployed demo-auth config endpoint (attempt $attempt/18)."
+            sleep 10
+          done
+          echo "The API deployment did not report demo authentication as enabled."
+          exit 1
