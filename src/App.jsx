@@ -277,12 +277,12 @@ function App() {
     setAuthReady(false);
     setAuthFlowRequested(true);
   };
-  const continueAsGuest = () => {
+  const continueAsGuest = (destination = 'dashboard') => {
     setAuthFlowRequested(false);
     setAuthReady(true);
     setAccount(guestPreviewProfiles.Student);
     setRole('Student');
-    setPage('dashboard');
+    setPage(destination);
     setSignedIn(true);
     setIsDemoSession(false);
     setIsGuestDemo(true);
@@ -439,6 +439,7 @@ function App() {
     demoAuthStatus={demoAuthStatus}
     passwordResetUrl={getPasswordResetUrl()}
     onContinueAsGuest={continueAsGuest}
+    onGuestNavigate={continueAsGuest}
     onSignIn={handleMicrosoftSignIn}
     onDemoSignIn={handleDemoSignIn}
     onDemoRegister={handleDemoRegistration}
@@ -447,7 +448,7 @@ function App() {
   return (
     <div className={`app-shell ${preferences.compactMode ? 'compact-mode' : ''}`}>
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
-        <div className="brand" aria-label="Microsoft Learning Hub"><div className="brand-mark"><BookOpen size={19} /></div><div><strong>Microsoft Learning Hub</strong><small>{isGuestDemo ? 'GUEST DEMO PREVIEW' : isDemoSession ? 'DEMO ACCOUNT' : 'ORGANIZATIONAL WORKSPACE'}</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
+        <div className="brand" aria-label="SKILLVERSE"><div className="brand-mark"><Sparkles size={19} /></div><div><strong>SKILLVERSE</strong><small>{isGuestDemo ? 'GUEST DEMO PREVIEW' : isDemoSession ? 'DEMO ACCOUNT' : 'ORGANIZATIONAL WORKSPACE'}</small></div><button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav">
           {navGroups.map((group) => <div className="nav-group" key={group.label}>
@@ -464,14 +465,14 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="icon-btn menu-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
-          <div className="breadcrumb"><span>Learning Hub</span><ChevronRight size={14} /><strong>{pageTitle(page)}</strong>{isGuestDemo && <span className="guest-mode-badge">GUEST DEMO</span>}</div>
+          <div className="breadcrumb"><span>SKILLVERSE</span><ChevronRight size={14} /><strong>{pageTitle(page)}</strong>{isGuestDemo && <span className="guest-mode-badge">GUEST DEMO</span>}</div>
           <div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search courses" placeholder="Search anything..." value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setCourseSearch(event.target.value); if (event.target.value) navigate('catalog'); }} /><kbd>Ctrl K</kbd></label><button className="icon-btn notification-btn" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} onClick={() => navigate('notifications')}><Bell size={19} />{unreadCount > 0 && <i />}</button><button className="top-avatar top-avatar-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-label="Open account menu">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div>
         </header>
         <div className="page-content">
           {isGuestDemo && <div className="role-banner guest-preview-banner"><ShieldCheck size={17} /><span><b>Guest demo preview.</b> Colleague identities are display-only mock data; actions are simulated locally and do not grant protected API access.</span></div>}
           {renderPage()}
         </div>
-        <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> {isGuestDemo ? 'Guest preview · simulated sample data' : isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
+        <footer className="app-footer"><span>SKILLVERSE <b>·</b> {isGuestDemo ? 'Guest preview · simulated sample data' : isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
       </main>
       {profileMenuOpen && <>
         <button className="menu-dismiss" onClick={() => setProfileMenuOpen(false)} aria-label="Close account menu" />
@@ -543,7 +544,7 @@ function pageTitle(page) {
 
 function Login({
   email, setEmail, error, isSigningIn, configurationError, demoAuthEnabled, demoAuthStatus,
-  passwordResetUrl, onSignIn, onDemoSignIn, onDemoRegister, onContinueAsGuest,
+  passwordResetUrl, onSignIn, onDemoSignIn, onDemoRegister, onContinueAsGuest, onGuestNavigate,
 }) {
   const [mode, setMode] = useState(demoLoginEnabledByBuild ? 'demo' : 'organization');
   const [demoAction, setDemoAction] = useState('login');
@@ -557,6 +558,7 @@ function Login({
   const [demoEmailError, setDemoEmailError] = useState('');
   const [demoPasswordError, setDemoPasswordError] = useState('');
   const [showDemoPassword, setShowDemoPassword] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const emailInput = React.useRef(null);
   const demoNameInput = React.useRef(null);
   const demoEmailInput = React.useRef(null);
@@ -623,18 +625,23 @@ function Login({
   return (
     <div className="login-screen">
       <div className="login-left">
-        <div className="login-brand"><span className="brand-mark"><BookOpen size={19} /></span><span>Learning Hub</span></div>
+        <div className="login-brand"><span className="skillverse-mark"><Sparkles size={20} /></span><span className="skillverse-wordmark">SKILLVERSE<small>LEARN. GROW. ACHIEVE.</small></span></div>
         <div className="login-hero">
-          <div className="eyebrow"><span className="eyebrow-line" /> YOUR NEXT CHAPTER STARTS HERE</div>
-          <h1>Make learning<br />your <span>superpower.</span></h1>
-          <p>Build skills for tomorrow with learning experiences designed around you.</p>
-          <div className="login-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="illustration-card"><div className="ill-icon"><Cloud size={28} /></div><div><b>Azure Fundamentals</b><small>Learning path · 68% complete</small></div><div className="ill-progress"><span /></div></div><div className="float-chip chip-a"><Award size={17} /> New certification</div><div className="float-chip chip-b"><Zap size={16} /> 3 day streak</div></div>
+          <div className="eyebrow"><span className="eyebrow-line" /> YOUR LEARNING UNIVERSE</div>
+          <h1>Explore your potential.<br /><span>Shape your future.</span></h1>
+          <p>One universe. Endless possibilities. Your journey to becoming future-ready starts here.</p>
+          <div className="login-hero-actions">
+            <button type="button" className="skillverse-cta skillverse-cta-primary" onClick={() => onGuestNavigate('catalog')}>Explore Skills <ArrowRight size={17} /></button>
+            <button type="button" className="skillverse-cta skillverse-cta-secondary" onClick={() => setAssistantOpen(true)}><MessageSquareText size={17} /> Meet AI Assistant</button>
+          </div>
+          <div className="login-illustration"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="universe-glow" /><div className="illustration-card"><div className="ill-icon"><Cloud size={25} /></div><div><b>Cloud Foundations</b><small>Learning path · 68% complete</small></div><div className="ill-progress"><span /></div></div><div className="float-chip chip-a"><Award size={17} /> New achievement</div><div className="float-chip chip-b"><Zap size={16} /> 3 day streak</div></div>
+          <div className="learning-achievements"><span><CheckCircle2 size={15} /> Learn at your pace</span><span><Award size={15} /> Celebrate every milestone</span></div>
         </div>
-        <div className="login-left-footer">Organization sign-in with Microsoft Entra ID or personal-email demo access</div>
+        <div className="login-left-footer">Explore as a guest, or sign in with Microsoft Entra ID or demo access</div>
       </div>
       <div className="login-right">
         <form className="login-form" onSubmit={handleSubmit} noValidate>
-          <div className="form-kicker">WELCOME TO MICROSOFT LEARNING HUB</div>
+          <div className="form-kicker">WELCOME TO SKILLVERSE</div>
           <h2>Welcome back</h2>
           <div className="login-mode-switch" role="tablist" aria-label="Sign-in method">
             <button type="button" role="tab" aria-selected={mode === 'organization'} className={mode === 'organization' ? 'selected' : ''} onClick={() => { setMode('organization'); setEmailError(''); }}>Organization</button>
@@ -689,8 +696,9 @@ function Login({
           <div className="divider"><span>{mode === 'organization' ? 'organization-managed credentials' : 'temporary preview access'}</span></div>
           <div className="login-terms">Terms: pending configuration <span>·</span> Privacy statement: pending configuration</div>
         </form>
-        <div className="login-copyright">© 2026 Learning Hub <span>·</span> Organizational access</div>
+        <div className="login-copyright">© 2026 SKILLVERSE <span>·</span> Organizational access</div>
       </div>
+      {assistantOpen && <div className="assistant-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAssistantOpen(false); }}><section className="assistant-preview" role="dialog" aria-modal="true" aria-labelledby="assistant-preview-title"><button type="button" className="assistant-close" aria-label="Close assistant preview" onClick={() => setAssistantOpen(false)}><X size={18} /></button><div className="assistant-preview-icon"><Sparkles size={20} /></div><div className="assistant-preview-kicker">SKILLVERSE GUIDE · PREVIEW</div><h2 id="assistant-preview-title">What would you like to learn?</h2><p>This sample guide can point you to the right part of the portal. AI recommendations are not connected in this preview.</p><button type="button" className="assistant-suggestion" onClick={() => onGuestNavigate('catalog')}>Help me discover a learning path <ArrowRight size={16} /></button><button type="button" className="assistant-suggestion" onClick={() => onGuestNavigate('assessments')}>Show me available assessments <ArrowRight size={16} /></button></section></div>}
     </div>
   );
 }
@@ -1110,8 +1118,8 @@ function HelpPage() {
 
 function AboutPage() {
   return <>
-    <PageHeader eyebrow="ABOUT THIS EXPERIENCE" title="Microsoft Learning Hub" description="An organizational learning portal." />
-    <section className="panel about-panel"><div className="about-brand-mark"><BookOpen size={24} /></div><div><div className="eyebrow">ORGANIZATIONAL ACCESS</div><h2>Learning Hub</h2><p>Sign-in and application access use Microsoft Entra ID and an authorized Learning Hub API.</p><div className="integration-note"><ShieldCheck size={16} /> This site is not an official Microsoft product. Microsoft names describe sample learning content; no Microsoft logo or endorsement is implied.</div><div className="about-tags"><span>React</span><span>Vite</span><span>Microsoft Entra ID</span><span>Learning Hub API</span></div></div></section>
+    <PageHeader eyebrow="ABOUT THIS EXPERIENCE" title="SKILLVERSE" description="An organizational learning portal." />
+    <section className="panel about-panel"><div className="about-brand-mark"><Sparkles size={24} /></div><div><div className="eyebrow">ORGANIZATIONAL ACCESS</div><h2>SKILLVERSE</h2><p>Sign-in and application access use Microsoft Entra ID and an authorized Learning Hub API.</p><div className="integration-note"><ShieldCheck size={16} /> This site is not an official Microsoft product. Microsoft names describe sample learning content; no Microsoft logo or endorsement is implied.</div><div className="about-tags"><span>React</span><span>Vite</span><span>Microsoft Entra ID</span><span>Learning Hub API</span></div></div></section>
   </>;
 }
 
