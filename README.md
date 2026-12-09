@@ -1,6 +1,6 @@
 # Microsoft Learning Hub
 
-A React/Vite learning portal prototype with Microsoft Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. Visitors can explore the existing portal immediately in a no-login Guest Demo Preview with fictional sample profiles and locally simulated learning actions. The profile menu switches between Student, Instructor, and Administrator interface previews; those previews do not authenticate the guest or grant any protected API privileges. Organization and API-backed demo sign-in remain available separately. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
+A React/Vite learning portal prototype with Microsoft Entra redirect sign-in and an Azure Functions API foundation. It is not an official Microsoft product. Visitors can explore the existing portal immediately in a no-login Guest Demo Preview using the approved colleague directory in `src/data.js` as display-only local demo data. The profile menu switches between Student, Instructor, and Administrator interface previews; those previews do not authenticate the guest, create colleague accounts, or grant protected API privileges. Organization and API-backed demo sign-in remain available separately. Most learning content and workflows are still sample/local data; this repository does not implement course, assignment, assessment, certification, reporting, or background-job APIs.
 
 ## Local development
 

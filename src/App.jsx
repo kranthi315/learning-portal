@@ -6,7 +6,10 @@ import {
   LifeBuoy, LockKeyhole, LogOut, Mail, Menu, MessageSquareText, MoreHorizontal, Play, Plus, Search,
   Settings, ShieldCheck, SlidersHorizontal, Sparkles, Upload, UserCog, UserRound, Users, X, Zap,
 } from 'lucide-react';
-import { assignments as initialAssignments, courses, demoUsers, lessons, notifications, quizQuestions } from './data.js';
+import {
+  assignments as initialAssignments, colleaguesById, courses, demoUsers, guestPreviewProfiles,
+  lessons, notifications, quizQuestions,
+} from './data.js';
 import { getAuthConfigurationError, getPasswordResetUrl, initializeAuth, signInWithMicrosoft, signOutFromMicrosoft } from './services/auth.js';
 import { createCertificatePdf } from './services/certificatePdf.js';
 import { useDemoState } from './services/demoState.js';
@@ -18,11 +21,6 @@ import {
 
 const demoLoginEnabledByBuild = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
 const hasAuthRedirectResponse = /(?:^|[#&?])(?:code|error)=/i.test(`${window.location.search}${window.location.hash}`);
-const guestProfiles = {
-  Student: demoUsers[0],
-  Instructor: demoUsers[2],
-  Administrator: demoUsers[4],
-};
 const learningLinks = [['Dashboard', LayoutDashboard], ['My learning', GraduationCap], ['Course catalog', BookOpen]];
 const activityLinks = [['Assignments', FileCheck2], ['Assessments', CircleHelp], ['Certifications', Award], ['Notifications', Bell]];
 const roleLinks = [
@@ -54,7 +52,7 @@ function App() {
   const [authFlowRequested, setAuthFlowRequested] = useState(hasAuthRedirectResponse);
   const [authError, setAuthError] = useState('');
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [account, setAccount] = useState(hasAuthRedirectResponse ? null : guestProfiles.Student);
+  const [account, setAccount] = useState(hasAuthRedirectResponse ? null : guestPreviewProfiles.Student);
   const [signedIn, setSignedIn] = useState(!hasAuthRedirectResponse);
   const [isDemoSession, setIsDemoSession] = useState(false);
   const [isGuestDemo, setIsGuestDemo] = useState(!hasAuthRedirectResponse);
@@ -71,7 +69,7 @@ function App() {
   const [category, setCategory] = useState('All categories');
   const [level, setLevel] = useState('All levels');
   const [statusFilter, setStatusFilter] = useState('All courses');
-  const [assignmentsList, setAssignmentsList] = useDemoState('assignments', initialAssignments);
+  const [storedAssignmentsList, setAssignmentsList] = useDemoState('assignments', initialAssignments);
   const [selectedAssignment, setSelectedAssignment] = useState(1);
   const [selectedFile, setSelectedFile] = useState(null);
   const [comment, setComment] = useState('');
@@ -200,7 +198,7 @@ function App() {
       setIsDemoSession(false);
       setDemoSessionActive(false);
       setIsGuestDemo(true);
-      setAccount(guestProfiles.Student);
+      setAccount(guestPreviewProfiles.Student);
       setRole('Student');
       setSignedIn(true);
       setAuthFlowRequested(false);
@@ -225,6 +223,10 @@ function App() {
     };
   }, [signedIn]);
 
+  const assignmentsList = useMemo(() => storedAssignmentsList.map((assignment) => {
+    const defaults = initialAssignments.find((item) => item.id === assignment.id);
+    return defaults ? { ...defaults, ...assignment } : assignment;
+  }), [storedAssignmentsList]);
   const allCourses = useMemo(() => courses.map((course) => ({ ...course, enrolled: enrolledCourseIds.includes(course.id) })), [enrolledCourseIds]);
   const activeCourse = allCourses.find((course) => course.id === courseId) || allCourses[0];
   const doneLessons = doneLessonsByCourse[courseId] || [];
@@ -278,7 +280,7 @@ function App() {
   const continueAsGuest = () => {
     setAuthFlowRequested(false);
     setAuthReady(true);
-    setAccount(guestProfiles.Student);
+    setAccount(guestPreviewProfiles.Student);
     setRole('Student');
     setPage('dashboard');
     setSignedIn(true);
@@ -289,7 +291,7 @@ function App() {
   };
   const changeGuestPreview = (nextRole) => {
     setRole(nextRole);
-    setAccount(guestProfiles[nextRole]);
+    setAccount(guestPreviewProfiles[nextRole]);
     setPage(nextRole === 'Instructor' ? 'instructor' : nextRole === 'Administrator' ? 'admin' : 'dashboard');
     setProfileMenuOpen(false);
   };
@@ -466,7 +468,7 @@ function App() {
           <div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search courses" placeholder="Search anything..." value={globalSearch} onChange={(event) => { setGlobalSearch(event.target.value); setCourseSearch(event.target.value); if (event.target.value) navigate('catalog'); }} /><kbd>Ctrl K</kbd></label><button className="icon-btn notification-btn" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} onClick={() => navigate('notifications')}><Bell size={19} />{unreadCount > 0 && <i />}</button><button className="top-avatar top-avatar-button" onClick={() => setProfileMenuOpen((open) => !open)} aria-label="Open account menu">{profile.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div>
         </header>
         <div className="page-content">
-          {isGuestDemo && <div className="role-banner guest-preview-banner"><ShieldCheck size={17} /><span><b>Guest demo preview.</b> Fictional sample data only; learning actions are simulated locally and do not grant protected API access.</span></div>}
+          {isGuestDemo && <div className="role-banner guest-preview-banner"><ShieldCheck size={17} /><span><b>Guest demo preview.</b> Colleague identities are display-only mock data; actions are simulated locally and do not grant protected API access.</span></div>}
           {renderPage()}
         </div>
         <footer className="app-footer"><span>Microsoft Learning Hub <b>·</b> {isGuestDemo ? 'Guest preview · simulated sample data' : isDemoSession ? 'Demo account' : 'Organization account'}</span><span>Terms and privacy documents pending configuration</span></footer>
@@ -512,8 +514,8 @@ function App() {
         onRead={(title) => setReadNotifications((current) => current.includes(title) ? current : [...current, title])}
         onSettings={() => navigate('notification-settings')}
       />;
-      case 'profile': return <ProfilePage profile={profile} account={account} role={role} isDemoSession={isDemoSession || isGuestDemo} onSave={saveProfile} />;
-      case 'account-settings': return <AccountSettings account={account} role={role} isDemoSession={isDemoSession || isGuestDemo} onSignOut={() => isGuestDemo ? openSignInOptions() : setLogoutConfirm(true)} />;
+      case 'profile': return <ProfilePage profile={profile} account={account} role={role} isDemoSession={isDemoSession} isGuestDemo={isGuestDemo} onSave={saveProfile} />;
+      case 'account-settings': return <AccountSettings account={account} role={role} isDemoSession={isDemoSession} isGuestDemo={isGuestDemo} onSignOut={() => isGuestDemo ? openSignInOptions() : setLogoutConfirm(true)} />;
       case 'notification-settings': return <NotificationSettings preferences={preferences} onChange={updatePreference} />;
       case 'help': return <HelpPage />;
       case 'about': return <AboutPage />;
@@ -721,22 +723,23 @@ function StatCard({ icon: Icon, label, value, trend, color = 'blue', footnote })
 }
 function CourseArt({ course, large = false }) { return <div className={`course-art art-${course.color} ${large ? 'art-large' : ''}`}><span className="art-shape shape-one" /><span className="art-shape shape-two" /><span className="art-code">{course.code}</span><span className="art-icon">{course.icon}</span><span className="art-tag">MICROSOFT LEARN</span></div>; }
 function CourseCard({ course, onCourse, alert }) {
-  return <article className="course-card"><CourseArt course={course} /><div className="course-card-body"><div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span></div><h3>{course.title}</h3><div className="course-code">{course.code}</div><p>{course.description}</p><div className="course-details"><span><Clock3 size={14} />{course.duration}</span><span><Users size={14} />{course.instructor}</span></div>{course.enrolled ? <div className="course-progress"><div><span>Your progress</span><b>{course.progress}%</b></div><ProgressBar value={course.progress} /></div> : <div className="course-progress course-open"><span>Ready when you are</span></div>}<div className="course-card-actions">{course.enrolled ? <Button variant="secondary" onClick={() => onCourse(course.id)}>Continue learning <ArrowRight size={15} /></Button> : <Button onClick={() => { onCourse(course.id); alert(`Previewing ${course.title}`); }}>View course <ArrowRight size={15} /></Button>}</div></div></article>;
+  const instructor = colleaguesById[course.instructorId];
+  return <article className="course-card"><CourseArt course={course} /><div className="course-card-body"><div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span></div><h3>{course.title}</h3><div className="course-code">{course.code}</div><p>{course.description}</p><div className="course-details"><span><Clock3 size={14} />{course.duration}</span><span><Users size={14} />{instructor.displayName}</span></div>{course.enrolled ? <div className="course-progress"><div><span>Your progress</span><b>{course.progress}%</b></div><ProgressBar value={course.progress} /></div> : <div className="course-progress course-open"><span>Ready when you are</span></div>}<div className="course-card-actions">{course.enrolled ? <Button variant="secondary" onClick={() => onCourse(course.id)}>Continue learning <ArrowRight size={15} /></Button> : <Button onClick={() => { onCourse(course.id); alert(`Previewing ${course.title}`); }}>View course <ArrowRight size={15} /></Button>}</div></div></article>;
 }
 
 function Dashboard({ onNavigate, onCourse, role, displayName, isGuestDemo }) {
   const enrolled = courses.filter((course) => course.enrolled && course.progress > 0);
   const firstName = displayName.split(' ')[0] || 'Learner';
-  return <><PageHeader eyebrow={`${role.toUpperCase()} ${isGuestDemo ? 'PREVIEW' : 'WORKSPACE'} · SAMPLE DATA`} title={`Good morning, ${firstName}!`} description={isGuestDemo ? 'Explore the Learning Hub using a fictional guest profile. Your activity stays in this browser.' : 'Ready to make today a little more knowledgeable?'} action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
+  return <><PageHeader eyebrow={`${role.toUpperCase()} ${isGuestDemo ? 'PREVIEW' : 'WORKSPACE'} · SAMPLE DATA`} title={`Good morning, ${firstName}!`} description={isGuestDemo ? 'Explore the Learning Hub using an approved colleague profile. Your activity stays in this browser.' : 'Ready to make today a little more knowledgeable?'} action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
     {!isGuestDemo && role !== 'Student' && <div className="role-banner"><ShieldCheck size={17} /><span><b>{role} access assigned by Learning Hub.</b> Page access is restricted by your application role.</span></div>}
     <div className="stats-grid dashboard-stats"><StatCard icon={BookOpen} label="Enrolled courses" value="4" trend="2" /><StatCard icon={Play} label="In progress" value="2" color="purple" trend="12%" /><StatCard icon={CheckCircle2} label="Completed" value="1" color="green" footnote="Keep the momentum going" /><StatCard icon={FileText} label="Pending assignments" value="2" color="orange" footnote="Next due Nov 28" /><StatCard icon={CalendarDays} label="Upcoming assessments" value="1" color="purple" footnote="Next Nov 27" /><StatCard icon={Award} label="Certifications earned" value="1" color="green" footnote="Azure AI Fundamentals" /></div>
     <div className="dashboard-grid"><section className="panel progress-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR JOURNEY</div><h2>My learning progress</h2></div><button className="link-button" onClick={() => onNavigate('learning')}>View all <ArrowRight size={15} /></button></div><div className="journey-progress"><div className="progress-ring"><div><b>42%</b><small>overall</small></div></div><div className="journey-copy"><strong>You're building great habits.</strong><p>You've completed <b>1 of 4</b> courses. Keep it up!</p><div className="mini-legend"><span><i className="legend-blue" /> In progress <b>2</b></span><span><i className="legend-green" /> Completed <b>1</b></span><span><i className="legend-grey" /> Not started <b>1</b></span></div></div></div><div className="course-progress-list">{enrolled.slice(0, 3).map((course) => <div className="progress-course-row" key={course.id}><div className={`tiny-course-icon art-${course.color}`}>{course.icon}</div><div className="progress-course-info"><div><b>{course.title}</b><span>{course.progress}%</span></div><ProgressBar value={course.progress} /></div><button className="icon-btn" onClick={() => onCourse(course.id)} aria-label={`Continue ${course.title}`}><ArrowRight size={16} /></button></div>)}</div></section>
       <section className="panel deadline-panel"><div className="panel-heading"><div><div className="eyebrow">STAY ON TRACK</div><h2>Upcoming deadlines</h2></div><button className="icon-btn" onClick={() => onNavigate('assignments')} aria-label="More deadlines"><MoreHorizontal size={19} /></button></div><div className="deadline-highlight"><div className="deadline-date"><b>28</b><span>NOV</span></div><div><span className="deadline-type">ASSIGNMENT</span><h3>Cloud architecture diagram</h3><p>Azure Fundamentals · Due in 2 days</p></div></div><div className="deadline-item"><div className="deadline-bullet purple-bullet" /><div><b>Azure Fundamentals assessment</b><span>Nov 27 · 10:00 AM</span></div><span className="due-pill">Tomorrow</span></div><div className="deadline-item"><div className="deadline-bullet green-bullet" /><div><b>Identity & access review</b><span>Azure Administrator · Nov 30</span></div></div><button className="deadline-footer" onClick={() => onNavigate('assignments')}>See all deadlines <ArrowRight size={14} /></button></section>
       <section className="panel recommended-panel"><div className="panel-heading"><div><div className="eyebrow">PICKED FOR YOU</div><h2>Recommended courses</h2></div><button className="link-button" onClick={() => onNavigate('catalog')}>Explore catalog <ArrowRight size={15} /></button></div><div className="recommended-grid">{courses.filter((course) => !course.enrolled).slice(0, 2).map((course) => <div className="recommend-card" key={course.id}><CourseArt course={course} /><div className="recommend-copy"><span className="tag">{course.category}</span><h3>{course.title}</h3><p>{course.duration} · {course.difficulty}</p><button onClick={() => onCourse(course.id)}>Explore course <ArrowRight size={14} /></button></div></div>)}</div></section>
-      <section className="panel activity-panel"><div className="panel-heading"><div><div className="eyebrow">THE LATEST</div><h2>Recent activity</h2></div><button className="icon-btn" aria-label="Go to my learning" onClick={() => onNavigate('learning')}><MoreHorizontal size={19} /></button></div><div className="activity-list"><ActivityRow icon={CheckCircle2} color="green" title="Lesson completed" text="Cloud deployment models · Azure Fundamentals" time="Today, 9:42 AM" /><ActivityRow icon={FileCheck2} color="blue" title="Assignment submitted" text="AI responsible use reflection" time="Yesterday" /><ActivityRow icon={Award} color="orange" title="Certification earned" text="Azure AI Fundamentals" time="Nov 18" /></div></section></div>
+      <section className="panel activity-panel"><div className="panel-heading"><div><div className="eyebrow">THE LATEST</div><h2>Recent activity</h2></div><button className="icon-btn" aria-label="Go to my learning" onClick={() => onNavigate('learning')}><MoreHorizontal size={19} /></button></div><div className="activity-list"><ActivityRow icon={CheckCircle2} color="green" title="Lesson completed" text="Cloud deployment models · Azure Fundamentals" colleagueId="kranthi-reddy" time="Today, 9:42 AM" /><ActivityRow icon={FileCheck2} color="blue" title="Assignment submitted" text="AI responsible use reflection" colleagueId="piyushi-gupta" time="Yesterday" /><ActivityRow icon={Award} color="orange" title="Certification earned" text="Azure AI Fundamentals" colleagueId="piyushi-gupta" time="Nov 18" /></div></section></div>
   </>;
 }
-function ActivityRow({ icon: Icon, color, title, text, time }) { return <div className="activity-row"><div className={`activity-icon ${color}`}><Icon size={16} /></div><div><b>{title}</b><p>{text}</p></div><time>{time}</time></div>; }
+function ActivityRow({ icon: Icon, color, title, text, colleagueId, time }) { const colleague = colleaguesById[colleagueId]; return <div className="activity-row"><div className={`activity-icon ${color}`}><Icon size={16} /></div><div><b>{title}</b><p>{text}</p><small>{colleague.displayName} · {colleague.email}</small></div><time>{time}</time></div>; }
 
 function Catalog({ courses: visibleCourses, search, setSearch, category, setCategory, level, setLevel, status, setStatus, onCourse, alert }) {
   return <><PageHeader eyebrow="EXPLORE & GROW" title="Course catalog" description="Find your next skill, explore a new path, and learn at your own pace." action={<div className="catalog-count"><strong>{visibleCourses.length}</strong><span>courses available</span></div>} /><div className="catalog-toolbar"><label className="catalog-search"><Search size={17} /><input placeholder="Search courses or certification..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>⌘ K</kbd></label><div className="filter-select"><Filter size={15} /><select value={category} onChange={(event) => setCategory(event.target.value)}><option>All categories</option><option>Cloud</option><option>Security</option><option>AI & data</option><option>Architecture</option><option>Networking</option><option>DevOps</option></select><ChevronDown size={14} /></div><select className="select-simple" value={level} onChange={(event) => setLevel(event.target.value)}><option>All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><select className="select-simple" value={status} onChange={(event) => setStatus(event.target.value)}><option>All courses</option><option>Enrolled</option><option>Not enrolled</option></select></div><div className="catalog-section-heading"><div><span className="eyebrow">LEARN SOMETHING NEW</span><h2>Explore all courses <span>{visibleCourses.length}</span></h2></div><button className="link-button" onClick={() => { setSearch(''); setCategory('All categories'); setLevel('All levels'); setStatus('All courses'); }}>Clear filters <X size={14} /></button></div>{visibleCourses.length ? <div className="catalog-grid">{visibleCourses.map((course) => <CourseCard key={course.id} course={course} onCourse={onCourse} alert={alert} />)}</div> : <div className="empty-state"><Search size={28} /><h3>No courses found</h3><p>Try a different search or update your filters.</p></div>}</>;
@@ -744,6 +747,7 @@ function Catalog({ courses: visibleCourses, search, setSearch, category, setCate
 
 function CoursePage({ course, progress, lessonsDone, lessonIndex, setLessonIndex, onMark, onEnroll, onBack }) {
   const lesson = lessons[lessonIndex] || lessons[0];
+  const instructor = colleaguesById[course.instructorId];
   const [activeTab, setActiveTab] = useState('Overview');
   const modules = [
     { title: 'Module 1 · Cloud concepts', lessons: lessons.slice(0, 3), startIndex: 0 },
@@ -760,7 +764,7 @@ function CoursePage({ course, progress, lessonsDone, lessonIndex, setLessonIndex
           <div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span><span className="code-pill">{course.code}</span></div>
           <h1>{course.title}</h1>
           <p>{course.description}</p>
-          <div className="hero-instructor"><div className="avatar avatar-small">{course.instructor.split(' ').map((part) => part[0]).join('')}</div><span>Created by <b>{course.instructor}</b></span><span className="hero-dot">·</span><span><Clock3 size={14} /> {course.duration}</span></div>
+          <div className="hero-instructor"><div className="avatar avatar-small">{instructor.displayName.split(' ').map((part) => part[0]).join('')}</div><span>Created by <b>{instructor.displayName}</b></span><span className="hero-dot">·</span><span><Clock3 size={14} /> {course.duration}</span></div>
           <div className="hero-actions">
             <Button icon={course.enrolled ? Play : Plus} onClick={() => course.enrolled ? setActiveTab('Curriculum') : onEnroll()}>{course.enrolled ? 'Continue learning' : 'Enroll in course'}</Button>
             <Button variant="secondary" icon={Download} onClick={() => window.alert('Course guide download is simulated in this demo.')}>Download course guide</Button>
@@ -829,7 +833,7 @@ function CoursePage({ course, progress, lessonsDone, lessonIndex, setLessonIndex
         <aside className="course-sidebar">
           <div className="panel instructor-panel">
             <div className="eyebrow">YOUR INSTRUCTOR</div>
-            <div className="instructor-card"><div className="instructor-avatar">{course.instructor.split(' ').map((part) => part[0]).join('')}</div><div><b>{course.instructor}</b><span>Cloud solutions architect</span></div></div>
+            <div className="instructor-card"><div className="instructor-avatar">{instructor.displayName.split(' ').map((part) => part[0]).join('')}</div><div><b>{instructor.displayName}</b><span>Cloud solutions architect</span></div></div>
             <p>Helping learners build real-world skills through clear, practical lessons.</p>
             <button className="link-button"><MessageSquareText size={14} /> Ask a question</button>
           </div>
@@ -865,7 +869,7 @@ function MyLearning({ courses: courseList, onCourse }) {
         <div className="learning-list">{visibleCourses.map((course) => (
           <article className="learning-row" key={course.id}>
             <CourseArt course={course} />
-            <div className="learning-row-main"><div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span></div><h3>{course.title}</h3><p>{course.instructor} <span>·</span> {course.duration}</p><div className="learning-row-progress"><ProgressBar value={course.progress} /><span>{course.progress}%</span></div></div>
+            <div className="learning-row-main"><div className="course-meta"><span className="tag">{course.category}</span><span className="difficulty">{course.difficulty}</span></div><h3>{course.title}</h3><p>{colleaguesById[course.instructorId].displayName} <span>·</span> {course.duration}</p><div className="learning-row-progress"><ProgressBar value={course.progress} /><span>{course.progress}%</span></div></div>
             <div className={`status-pill status-${course.progress === 100 ? 'completed' : course.progress === 0 ? 'notstarted' : 'progress'}`}><i />{course.progress === 100 ? 'Completed' : course.progress === 0 ? 'Not started' : 'In progress'}</div>
             <Button variant="secondary" onClick={() => onCourse(course.id)}>{course.progress ? 'Continue' : 'Start course'} <ArrowRight size={15} /></Button>
           </article>
@@ -886,7 +890,7 @@ function Assignments({ assignments: items, onOpen }) {
       {!showHistory && <div className="stats-grid assignment-stats"><StatCard icon={FileText} label="Total assignments" value={String(items.length)} /><StatCard icon={Clock3} label="Due soon" value="2" color="orange" /><StatCard icon={CheckCircle2} label="Submitted" value={String(items.filter((item) => item.status === 'Submitted').length)} color="green" /><StatCard icon={Award} label="Graded" value={String(items.filter((item) => item.status === 'Graded').length)} color="purple" /></div>}
       <div className="panel assignments-panel">
         <div className="panel-heading"><div><div className="eyebrow">COURSEWORK</div><h2>{showHistory ? 'Past submissions' : 'Your assignments'} <span className="count-badge">{visible.length}</span></h2></div><select className="select-simple" value={filter} onChange={(event) => setFilter(event.target.value)}>{['All assignments', 'Not Started', 'In Progress', 'Submitted', 'Under Review', 'Graded', 'Rejected'].map((status) => <option key={status}>{status}</option>)}</select></div>
-        <div className="table-wrap"><table className="data-table"><thead><tr><th>ASSIGNMENT</th><th>COURSE</th><th>DUE DATE</th><th>STATUS</th><th></th></tr></thead><tbody>{visible.map((item) => <tr key={item.id}><td><div className="assignment-title"><div className={`assignment-icon assign-${item.status.replace(/\s+/g, '').toLowerCase()}`}><FileText size={17} /></div><span><b>{item.title}</b><small>Assignment · Practical task</small></span></div></td><td>{item.course}</td><td><span className={item.status === 'In Progress' || item.status === 'Not Started' ? 'due-soon' : ''}>{item.due}</span></td><td><StatusPill status={item.status} /></td><td><button className="table-action" onClick={() => onOpen(item.id)}>{item.status === 'Not Started' ? 'Start' : item.status === 'In Progress' ? 'Continue' : 'View'} <ArrowRight size={14} /></button></td></tr>)}</tbody></table></div>
+        <div className="table-wrap"><table className="data-table"><thead><tr><th>ASSIGNMENT</th><th>COURSE</th><th>LEARNER</th><th>DUE DATE</th><th>STATUS</th><th></th></tr></thead><tbody>{visible.map((item) => { const learner = colleaguesById[item.studentId]; return <tr key={item.id}><td><div className="assignment-title"><div className={`assignment-icon assign-${item.status.replace(/\s+/g, '').toLowerCase()}`}><FileText size={17} /></div><span><b>{item.title}</b><small>Assignment · Practical task</small></span></div></td><td>{item.course}</td><td><span>{learner.displayName}<small>{learner.email}</small></span></td><td><span className={item.status === 'In Progress' || item.status === 'Not Started' ? 'due-soon' : ''}>{item.due}</span></td><td><StatusPill status={item.status} /></td><td><button className="table-action" onClick={() => onOpen(item.id)}>{item.status === 'Not Started' ? 'Start' : item.status === 'In Progress' ? 'Continue' : 'View'} <ArrowRight size={14} /></button></td></tr>; })}</tbody></table></div>
       </div>
       {!showHistory && <div className="assignment-tip"><Sparkles size={17} /><span>Tip: Submit your work early to leave time for feedback and revisions.</span></div>}
     </>
@@ -1002,7 +1006,7 @@ function Notifications({ readIds, filter, setFilter, onReadAll, onRead, onSettin
       const isRead = readIds.includes(item.title) || !item.unread;
       return <article className={`notification-card ${!isRead ? 'unread' : ''}`} key={item.title}>
         <div className={`notification-icon notification-${notifications.indexOf(item)}`}><Icon size={19} /></div>
-        <div className="notification-copy"><div><b>{item.title}</b>{!isRead && <i className="unread-dot" />}</div><p>{item.text}</p><span>{item.time}</span></div>
+        <div className="notification-copy"><div><b>{item.title}</b>{!isRead && <i className="unread-dot" />}</div><p>{item.text}</p><small>{colleaguesById[item.colleagueId].displayName} · {colleaguesById[item.colleagueId].email}</small><span>{item.time}</span></div>
         {!isRead && <button className="notification-read-button" onClick={() => onRead(item.title)}>Mark as read</button>}
       </article>;
     })}</div>
@@ -1011,36 +1015,38 @@ function Notifications({ readIds, filter, setFilter, onReadAll, onRead, onSettin
   </>;
 }
 
-function ProfilePage({ profile, account, role, isDemoSession, onSave }) {
+function ProfilePage({ profile, account, role, isDemoSession, isGuestDemo, onSave }) {
   const [draft, setDraft] = useState(profile);
   useEffect(() => setDraft(profile), [profile]);
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const isReadOnly = isDemoSession || isGuestDemo;
   return <>
-    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={!isDemoSession && <Button icon={Check} onClick={() => onSave(draft)}>Save changes</Button>} />
-    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); if (!isDemoSession) onSave(draft); }}>
-      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{draft.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{draft.displayName}</h2><p>{draft.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> {role}</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>{isDemoSession ? 'Demo account' : 'Organizational account'}</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.email}</b></div></section>
-      <section className="panel profile-form-panel"><div className="eyebrow">PERSONAL INFORMATION</div><h2>Profile details</h2><p className="form-description">{isDemoSession ? 'Profile changes are not persisted for demo accounts.' : 'Your email and identity are managed by your sign-in provider.'}</p>
+    <PageHeader eyebrow="YOUR ACCOUNT" title="My Profile" description="Keep your learning profile up to date." action={!isReadOnly && <Button icon={Check} onClick={() => onSave(draft)}>Save changes</Button>} />
+    <form className="account-page-grid" onSubmit={(event) => { event.preventDefault(); if (!isReadOnly) onSave(draft); }}>
+      <section className="panel profile-summary-panel"><div className="profile-large-avatar">{draft.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><h2>{draft.displayName}</h2><p>{draft.designation}</p><span className="account-role-chip"><GraduationCap size={14} /> {role}</span><div className="profile-identity-detail"><span>ACCOUNT TYPE</span><b>{isGuestDemo ? 'Guest preview' : isDemoSession ? 'Demo account' : 'Organizational account'}</b></div><div className="profile-identity-detail"><span>EMAIL</span><b>{account?.email}</b></div></section>
+      <section className="panel profile-form-panel"><div className="eyebrow">PERSONAL INFORMATION</div><h2>Profile details</h2><p className="form-description">{isGuestDemo ? 'This colleague identity is display-only guest demo data.' : isDemoSession ? 'Profile changes are not persisted for demo accounts.' : 'Your email and identity are managed by your sign-in provider.'}</p>
         <div className="form-grid">
-          <label className="field-label">Display name<input value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} required maxLength={80} readOnly={isDemoSession} /></label>
+          <label className="field-label">Display name<input value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} required maxLength={80} readOnly={isReadOnly} /></label>
           <label className="field-label">Email address<input value={account?.email || ''} readOnly disabled /></label>
-          <label className="field-label">Job title<input value={draft.designation} onChange={(event) => update('designation', event.target.value)} maxLength={100} readOnly={isDemoSession} /></label>
-          <label className="field-label">Department<input value={draft.department} onChange={(event) => update('department', event.target.value)} maxLength={80} readOnly={isDemoSession} /></label>
-          <label className="field-label">Phone number<input type="tel" value={draft.phone} onChange={(event) => update('phone', event.target.value)} maxLength={30} readOnly={isDemoSession} /></label>
+          <label className="field-label">Job title<input value={draft.designation} onChange={(event) => update('designation', event.target.value)} maxLength={100} readOnly={isReadOnly} /></label>
+          <label className="field-label">Department<input value={draft.department} onChange={(event) => update('department', event.target.value)} maxLength={80} readOnly={isReadOnly} /></label>
+          <label className="field-label">Phone number<input type="tel" value={draft.phone} onChange={(event) => update('phone', event.target.value)} maxLength={30} readOnly={isReadOnly} /></label>
           <label className="field-label">Employee ID<input value={draft.employeeId} readOnly disabled /></label>
           <label className="field-label">Manager<input value={draft.manager} readOnly disabled /></label>
         </div>
-        {!isDemoSession && <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile changes are saved by your organization’s Learning Hub API.</span><Button type="submit" icon={Check}>Save profile</Button></div>}
+        {!isReadOnly && <div className="profile-save-row"><span><ShieldCheck size={15} /> Profile changes are saved by your organization’s Learning Hub API.</span><Button type="submit" icon={Check}>Save profile</Button></div>}
       </section>
     </form>
   </>;
 }
 
-function AccountSettings({ account, role, isDemoSession, onSignOut }) {
+function AccountSettings({ account, role, isDemoSession, isGuestDemo, onSignOut }) {
+  const isLocalPreview = isGuestDemo || isDemoSession;
   return <>
     <PageHeader eyebrow="SECURITY & ACCOUNT" title="Account Settings" description="Review your sign-in method and account details." />
     <div className="settings-grid">
-      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>{isDemoSession ? 'Demo credentials are verified by the Learning Hub API. Application role is assigned and enforced by the server.' : 'Identity credentials are controlled by Microsoft Entra ID. Application access and role are provided by the Learning Hub API.'}</p><div className="setting-detail-row"><span>Email address</span><b>{account?.email}</b></div><div className="setting-detail-row"><span>Provider</span><b>{isDemoSession ? 'Learning Hub Demo Authentication' : 'Microsoft Entra ID'}</b></div><div className="setting-detail-row"><span>Application role</span><b>{role}</b></div><div className="integration-note"><ShieldCheck size={16} /> The API must validate every access token and enforce the role returned for this account.</div><Button variant="secondary" icon={LogOut} onClick={onSignOut}>Sign out</Button></section>
-      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>{isDemoSession ? 'Temporary demo security' : 'Organization-managed security'}</h2><p>{isDemoSession ? 'Demo passwords are stored as bcrypt hashes and checked by the backend.' : 'Your organization handles password, MFA, conditional access, and recovery policies.'}</p><div className="security-status"><CheckCircle2 size={17} /><span><b>{isDemoSession ? 'Signed session cookie' : 'Microsoft Entra ID'}</b><small>{isDemoSession ? 'The API issues an HTTP-only signed cookie that expires after one hour.' : 'Credentials are entered only on Microsoft sign-in pages.'}</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> {isDemoSession ? 'Demo sign-out clears the server session cookie.' : 'Session tokens use the MSAL session storage cache and are not written to localStorage.'}</div></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><UserCog size={20} /></div><div className="eyebrow">SIGN-IN IDENTITY</div><h2>Account information</h2><p>{isGuestDemo ? 'Guest Preview displays a colleague identity locally; no account or API session is created.' : isDemoSession ? 'Demo credentials are verified by the Learning Hub API. Application role is assigned and enforced by the server.' : 'Identity credentials are controlled by Microsoft Entra ID. Application access and role are provided by the Learning Hub API.'}</p><div className="setting-detail-row"><span>Email address</span><b>{account?.email}</b></div><div className="setting-detail-row"><span>Provider</span><b>{isGuestDemo ? 'Guest Preview (local only)' : isDemoSession ? 'Learning Hub Demo Authentication' : 'Microsoft Entra ID'}</b></div><div className="setting-detail-row"><span>Application role</span><b>{role}</b></div><div className="integration-note"><ShieldCheck size={16} /> {isGuestDemo ? 'Role previews do not change backend authorization.' : 'The API must validate every access token and enforce the role returned for this account.'}</div><Button variant="secondary" icon={isGuestDemo ? UserCog : LogOut} onClick={onSignOut}>{isGuestDemo ? 'Sign in with an account' : 'Sign out'}</Button></section>
+      <section className="panel settings-panel"><div className="settings-panel-icon"><LockKeyhole size={20} /></div><div className="eyebrow">PASSWORD & SECURITY</div><h2>{isGuestDemo ? 'Guest preview' : isDemoSession ? 'Temporary demo security' : 'Organization-managed security'}</h2><p>{isGuestDemo ? 'No credentials or session cookie are used for Guest Preview.' : isDemoSession ? 'Demo passwords are stored as bcrypt hashes and checked by the backend.' : 'Your organization handles password, MFA, conditional access, and recovery policies.'}</p><div className="security-status"><CheckCircle2 size={17} /><span><b>{isLocalPreview ? (isGuestDemo ? 'No authenticated session' : 'Signed session cookie') : 'Microsoft Entra ID'}</b><small>{isGuestDemo ? 'Guest mode does not contact the authentication API.' : isDemoSession ? 'The API issues an HTTP-only signed cookie that expires after one hour.' : 'Credentials are entered only on Microsoft sign-in pages.'}</small></span></div><div className="integration-note"><SlidersHorizontal size={16} /> {isGuestDemo ? 'Sign in only when you want to use an authenticated account.' : isDemoSession ? 'Demo sign-out clears the server session cookie.' : 'Session tokens use the MSAL session storage cache and are not written to localStorage.'}</div></section>
     </div>
   </>;
 }
@@ -1087,7 +1093,8 @@ function AccessDenied({ onBack }) {
 
 function Instructor({ alert }) {
   const [tab, setTab] = useState('Overview');
-  return <><PageHeader eyebrow="TEACHING WORKSPACE" title="Instructor dashboard" description="Manage your courses, support learners, and review submissions." action={<Button icon={Plus} onClick={() => alert('Course creation is unavailable until the instructor API is configured.')}>Create a course</Button>} /><div className="role-banner"><BriefcaseBusiness size={17} /><span><b>Instructor tools are not connected to the Learning Hub API.</b> Dashboard metrics and course/submission records shown below are sample content only.</span></div><div className="stats-grid"><StatCard icon={BookOpen} label="Active courses" value="6" trend="1" /><StatCard icon={Users} label="Enrolled learners" value="248" trend="18%" color="purple" /><StatCard icon={FileCheck2} label="To review" value="12" color="orange" footnote="Across 3 courses" /><StatCard icon={Activity} label="Avg. completion" value="76%" color="green" trend="4%" /></div><div className="tabs instructor-tabs">{['Overview', 'My courses', 'Submissions'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}{item === 'Submissions' && <span className="tab-count">12</span>}</button>)}</div>{tab === 'Overview' ? <div className="instructor-grid"><div className="panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE LEARNER ACTIVITY</div><h2>Course engagement</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option></select></div><EngagementChart /></div><div className="panel review-panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE SUBMISSIONS</div><h2>Submissions to review</h2></div><span className="count-badge">12</span></div>{['Cloud architecture diagram', 'Identity & access review', 'AI responsible use reflection'].map((title, index) => <div className="review-row" key={title}><div className="review-avatar">{['JR', 'AM', 'DK'][index]}</div><div><b>{title}</b><span>Example submission · {index + 1} day ago</span></div><button className="link-button" onClick={() => alert('Submission review requires an instructor API that is not configured.')}>Review <ArrowRight size={13} /></button></div>)}</div></div> : <div className="panel instructor-table">{tab === 'Submissions' ? <Assignments assignments={initialAssignments.filter((item) => item.status === 'Submitted' || item.status === 'In Progress')} onOpen={() => alert('Submission grading requires an instructor API that is not configured.')} /> : <div className="catalog-grid">{courses.slice(0, 3).map((course) => <CourseCard key={course.id} course={course} onCourse={() => alert('Course management requires an instructor API that is not configured.')} alert={alert} />)}</div>}</div>}</>;
+  const reviewAssignments = initialAssignments.filter((item) => item.status === 'Submitted' || item.status === 'In Progress' || item.status === 'Under Review').slice(0, 3);
+  return <><PageHeader eyebrow="TEACHING WORKSPACE" title="Instructor dashboard" description="Manage your courses, support learners, and review submissions." action={<Button icon={Plus} onClick={() => alert('Course creation is unavailable until the instructor API is configured.')}>Create a course</Button>} /><div className="role-banner"><BriefcaseBusiness size={17} /><span><b>Instructor tools are not connected to the Learning Hub API.</b> Dashboard metrics and course/submission records shown below are sample content only.</span></div><div className="stats-grid"><StatCard icon={BookOpen} label="Active courses" value="6" trend="1" /><StatCard icon={Users} label="Enrolled learners" value="248" trend="18%" color="purple" /><StatCard icon={FileCheck2} label="To review" value="12" color="orange" footnote="Across 3 courses" /><StatCard icon={Activity} label="Avg. completion" value="76%" color="green" trend="4%" /></div><div className="tabs instructor-tabs">{['Overview', 'My courses', 'Submissions'].map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}{item === 'Submissions' && <span className="tab-count">12</span>}</button>)}</div>{tab === 'Overview' ? <div className="instructor-grid"><div className="panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE LEARNER ACTIVITY</div><h2>Course engagement</h2></div><select className="select-simple"><option>Last 30 days</option><option>Last 7 days</option></select></div><EngagementChart /></div><div className="panel review-panel"><div className="panel-heading"><div><div className="eyebrow">SAMPLE SUBMISSIONS</div><h2>Submissions to review</h2></div><span className="count-badge">{reviewAssignments.length}</span></div>{reviewAssignments.map((item) => { const learner = colleaguesById[item.studentId]; return <div className="review-row" key={item.id}><div className="review-avatar">{learner.displayName.split(' ').map((part) => part[0]).join('').toUpperCase()}</div><div><b>{item.title}</b><span>{learner.displayName} · {learner.email} · {item.course}</span></div><button className="link-button" onClick={() => alert('Submission review requires an instructor API that is not configured.')}>Review <ArrowRight size={13} /></button></div>; })}</div></div> : <div className="panel instructor-table">{tab === 'Submissions' ? <Assignments assignments={initialAssignments.filter((item) => item.status === 'Submitted' || item.status === 'In Progress')} onOpen={() => alert('Submission grading requires an instructor API that is not configured.')} /> : <div className="catalog-grid">{courses.slice(0, 3).map((course) => <CourseCard key={course.id} course={course} onCourse={() => alert('Course management requires an instructor API that is not configured.')} alert={alert} />)}</div>}</div>}</>;
 }
 
 function EngagementChart() {
@@ -1187,11 +1194,11 @@ function UsersPage({ isGuestDemo }) {
     }
   };
   return <>
-    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description={isGuestDemo ? 'Explore fictional sample profiles and locally simulated role changes.' : 'Review access requests and manage application roles.'} action={<Button variant="secondary" icon={Activity} onClick={loadUsers} disabled={loading}>Refresh users</Button>} />
+    <PageHeader eyebrow="PEOPLE & ACCESS" title="User management" description={isGuestDemo ? 'Explore the approved colleague directory and locally simulated role changes.' : 'Review access requests and manage application roles.'} action={<Button variant="secondary" icon={Activity} onClick={loadUsers} disabled={loading}>Refresh users</Button>} />
     {error && <div className="login-error" role="alert">{error}</div>}
     {notice && <div className="login-success" role="status">{notice}</div>}
     <section className="panel users-panel">
-      <div className="panel-heading"><div><div className="eyebrow">{isGuestDemo ? 'FICTIONAL SAMPLE DIRECTORY · LOCAL ONLY' : 'DIRECTORY · SERVER MANAGED'}</div><h2>People <span className="count-badge">{users.length}</span></h2></div></div>
+      <div className="panel-heading"><div><div className="eyebrow">{isGuestDemo ? 'APPROVED COLLEAGUE DIRECTORY · LOCAL ONLY' : 'DIRECTORY · SERVER MANAGED'}</div><h2>People <span className="count-badge">{users.length}</span></h2></div></div>
       {loading ? <div className="auth-loading" role="status"><span className="login-spinner" /> Loading users…</div>
         : error && users.length === 0 ? <div className="empty-state"><h3>User directory unavailable</h3><p>Verify administrator access and API configuration, then retry.</p></div>
           : users.length === 0 ? <div className="empty-state"><h3>No user accounts found</h3><p>Users appear here after they sign in and request Learning Hub access.</p></div>

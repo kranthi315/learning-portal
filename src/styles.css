@@ -195,6 +195,7 @@ a { color: inherit; }
 .activity-row > div:nth-child(2) { min-width: 0; flex: 1; }
 .activity-row b { font-size: 9px; }
 .activity-row p { overflow: hidden; margin: 4px 0 0; color: #8b95a1; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.activity-row small { display: block; overflow: hidden; margin-top: 3px; color: #a0a8b3; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .activity-row time { align-self: flex-start; margin-top: 3px; color: #a0a8b3; font-size: 8px; white-space: nowrap; }
 
 /* Catalog, course imagery */
@@ -542,6 +543,7 @@ a { color: inherit; }
 .notification-copy > div { display: flex; align-items: center; gap: 7px; }
 .notification-copy b { font-size: 10px; }
 .notification-copy p { margin: 4px 0; color: #758295; font-size: 9px; }
+.notification-copy > small { display: block; margin-bottom: 4px; color: #9aa3af; font-size: 8px; }
 .notification-copy > span { color: #9aa3af; font-size: 8px; }
 .unread-dot { width: 6px; height: 6px; }
 .notifications-end { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 18px; color: #8e9baa; font-size: 9px; }
