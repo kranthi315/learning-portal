@@ -729,15 +729,43 @@ function CourseCard({ course, onCourse, alert }) {
 
 function Dashboard({ onNavigate, onCourse, role, displayName, isGuestDemo }) {
   const enrolled = courses.filter((course) => course.enrolled && course.progress > 0);
+  const featuredCourse = courses.find((course) => course.id === 'az900');
   const firstName = displayName.split(' ')[0] || 'Learner';
-  return <><PageHeader eyebrow={`${role.toUpperCase()} ${isGuestDemo ? 'PREVIEW' : 'WORKSPACE'} · SAMPLE DATA`} title={`Good morning, ${firstName}!`} description={isGuestDemo ? 'Explore the Learning Hub using an approved colleague profile. Your activity stays in this browser.' : 'Ready to make today a little more knowledgeable?'} action={<Button variant="secondary" icon={CalendarDays} onClick={() => onNavigate('assignments')}>View my schedule</Button>} />
+  return <div className="dashboard-home">
     {!isGuestDemo && role !== 'Student' && <div className="role-banner"><ShieldCheck size={17} /><span><b>{role} access assigned by Learning Hub.</b> Page access is restricted by your application role.</span></div>}
+    <section className="dashboard-hero">
+      <div className="dashboard-hero-copy">
+        <span className="dashboard-hero-kicker"><Sparkles size={14} /> YOUR LEARNING SPACE <i /> {role.toUpperCase()} {isGuestDemo ? 'PREVIEW' : 'WORKSPACE'}</span>
+        <h1>Good morning,<br /><span>{firstName}.</span></h1>
+        <p>{isGuestDemo ? 'Your next big skill starts here. Explore your learning journey with this local demo preview.' : 'A little progress each day adds up. Pick up where you left off and keep moving forward.'}</p>
+        <div className="dashboard-hero-actions">
+          <Button className="hero-primary-action" icon={Play} onClick={() => onCourse(featuredCourse.id)}>Continue learning</Button>
+          <button className="hero-text-action" onClick={() => onNavigate('catalog')}>Explore catalog <ArrowRight size={15} /></button>
+        </div>
+        <div className="dashboard-hero-proof"><span><CheckCircle2 size={15} /> 3-day learning streak</span><i /> <span><Award size={15} /> 1 certification earned</span></div>
+      </div>
+      <div className="dashboard-hero-art" aria-label={`Featured course ${featuredCourse.title}`}>
+        <div className="hero-orbit hero-orbit-one" /><div className="hero-orbit hero-orbit-two" />
+        <div className="hero-float-badge"><span><Zap size={15} /></span><div><b>You're on a roll</b><small>Keep your momentum going</small></div></div>
+        <article className="hero-feature-card">
+          <div className="hero-feature-top"><span className="hero-feature-icon"><Cloud size={18} /></span><span className="hero-feature-label">FEATURED LEARNING PATH</span><MoreHorizontal size={17} /></div>
+          <span className="hero-feature-code">{featuredCourse.code} <i /> {featuredCourse.difficulty}</span>
+          <h2>{featuredCourse.title}</h2>
+          <p>Build your cloud confidence, one lesson at a time.</p>
+          <div className="hero-feature-progress"><div><span>YOUR PROGRESS</span><b>{featuredCourse.progress}%</b></div><div className="hero-progress-track"><span style={{ width: `${featuredCourse.progress}%` }} /></div></div>
+          <button aria-label={`Continue ${featuredCourse.title}`} onClick={() => onCourse(featuredCourse.id)}><ArrowRight size={17} /></button>
+        </article>
+        <div className="hero-achievement"><span><Award size={18} /></span><div><b>Achievement unlocked</b><small>Azure AI Fundamentals</small></div><CheckCircle2 size={16} /></div>
+      </div>
+      <div className="dashboard-hero-glow" />
+    </section>
+    <div className="dashboard-section-heading"><div><span className="eyebrow">YOUR OVERVIEW</span><h2>A snapshot of your progress</h2></div><button onClick={() => onNavigate('assignments')}><CalendarDays size={15} /> View my schedule <ArrowRight size={14} /></button></div>
     <div className="stats-grid dashboard-stats"><StatCard icon={BookOpen} label="Enrolled courses" value="4" trend="2" /><StatCard icon={Play} label="In progress" value="2" color="purple" trend="12%" /><StatCard icon={CheckCircle2} label="Completed" value="1" color="green" footnote="Keep the momentum going" /><StatCard icon={FileText} label="Pending assignments" value="2" color="orange" footnote="Next due Nov 28" /><StatCard icon={CalendarDays} label="Upcoming assessments" value="1" color="purple" footnote="Next Nov 27" /><StatCard icon={Award} label="Certifications earned" value="1" color="green" footnote="Azure AI Fundamentals" /></div>
     <div className="dashboard-grid"><section className="panel progress-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR JOURNEY</div><h2>My learning progress</h2></div><button className="link-button" onClick={() => onNavigate('learning')}>View all <ArrowRight size={15} /></button></div><div className="journey-progress"><div className="progress-ring"><div><b>42%</b><small>overall</small></div></div><div className="journey-copy"><strong>You're building great habits.</strong><p>You've completed <b>1 of 4</b> courses. Keep it up!</p><div className="mini-legend"><span><i className="legend-blue" /> In progress <b>2</b></span><span><i className="legend-green" /> Completed <b>1</b></span><span><i className="legend-grey" /> Not started <b>1</b></span></div></div></div><div className="course-progress-list">{enrolled.slice(0, 3).map((course) => <div className="progress-course-row" key={course.id}><div className={`tiny-course-icon art-${course.color}`}>{course.icon}</div><div className="progress-course-info"><div><b>{course.title}</b><span>{course.progress}%</span></div><ProgressBar value={course.progress} /></div><button className="icon-btn" onClick={() => onCourse(course.id)} aria-label={`Continue ${course.title}`}><ArrowRight size={16} /></button></div>)}</div></section>
       <section className="panel deadline-panel"><div className="panel-heading"><div><div className="eyebrow">STAY ON TRACK</div><h2>Upcoming deadlines</h2></div><button className="icon-btn" onClick={() => onNavigate('assignments')} aria-label="More deadlines"><MoreHorizontal size={19} /></button></div><div className="deadline-highlight"><div className="deadline-date"><b>28</b><span>NOV</span></div><div><span className="deadline-type">ASSIGNMENT</span><h3>Cloud architecture diagram</h3><p>Azure Fundamentals · Due in 2 days</p></div></div><div className="deadline-item"><div className="deadline-bullet purple-bullet" /><div><b>Azure Fundamentals assessment</b><span>Nov 27 · 10:00 AM</span></div><span className="due-pill">Tomorrow</span></div><div className="deadline-item"><div className="deadline-bullet green-bullet" /><div><b>Identity & access review</b><span>Azure Administrator · Nov 30</span></div></div><button className="deadline-footer" onClick={() => onNavigate('assignments')}>See all deadlines <ArrowRight size={14} /></button></section>
       <section className="panel recommended-panel"><div className="panel-heading"><div><div className="eyebrow">PICKED FOR YOU</div><h2>Recommended courses</h2></div><button className="link-button" onClick={() => onNavigate('catalog')}>Explore catalog <ArrowRight size={15} /></button></div><div className="recommended-grid">{courses.filter((course) => !course.enrolled).slice(0, 2).map((course) => <div className="recommend-card" key={course.id}><CourseArt course={course} /><div className="recommend-copy"><span className="tag">{course.category}</span><h3>{course.title}</h3><p>{course.duration} · {course.difficulty}</p><button onClick={() => onCourse(course.id)}>Explore course <ArrowRight size={14} /></button></div></div>)}</div></section>
       <section className="panel activity-panel"><div className="panel-heading"><div><div className="eyebrow">THE LATEST</div><h2>Recent activity</h2></div><button className="icon-btn" aria-label="Go to my learning" onClick={() => onNavigate('learning')}><MoreHorizontal size={19} /></button></div><div className="activity-list"><ActivityRow icon={CheckCircle2} color="green" title="Lesson completed" text="Cloud deployment models · Azure Fundamentals" colleagueId="kranthi-reddy" time="Today, 9:42 AM" /><ActivityRow icon={FileCheck2} color="blue" title="Assignment submitted" text="AI responsible use reflection" colleagueId="piyushi-gupta" time="Yesterday" /><ActivityRow icon={Award} color="orange" title="Certification earned" text="Azure AI Fundamentals" colleagueId="piyushi-gupta" time="Nov 18" /></div></section></div>
-  </>;
+  </div>;
 }
 function ActivityRow({ icon: Icon, color, title, text, colleagueId, time }) { const colleague = colleaguesById[colleagueId]; return <div className="activity-row"><div className={`activity-icon ${color}`}><Icon size={16} /></div><div><b>{title}</b><p>{text}</p><small>{colleague.displayName} · {colleague.email}</small></div><time>{time}</time></div>; }
 
